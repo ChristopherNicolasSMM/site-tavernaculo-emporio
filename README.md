@@ -59,6 +59,7 @@ O build gera `dist/server/index.js` com a interface, o catálogo inicial e as im
 | --- | --- |
 | [Manual de operação](docs/MANUAL_OPERACAO.md) | Como administrar produtos, pedidos, cupons, usuários, permissões e backups. |
 | [Guia técnico](docs/GUIA_TECNICO.md) | Arquitetura, build, banco, autenticação, publicação e portabilidade. |
+| [Implantação externa](docs/IMPLANTACAO_EXTERNA.md) | Variáveis de ambiente, Workers + D1, Supabase, restauração de dados e mudança de domínio. |
 
 ## Estrutura do projeto
 

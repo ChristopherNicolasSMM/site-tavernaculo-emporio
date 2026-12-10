@@ -1,6 +1,6 @@
 # Guia técnico
 
-[Voltar ao README](../README.md) · [Manual de operação](MANUAL_OPERACAO.md)
+[Voltar ao README](../README.md) · [Manual de operação](MANUAL_OPERACAO.md) · [Implantação externa](IMPLANTACAO_EXTERNA.md)
 
 ## Arquitetura
 
@@ -55,3 +55,5 @@ As migrações de [`drizzle/`](../drizzle/) acompanham o manifesto de publicaç�
 Para publicar no **Sites**, use o Worker gerado, o manifesto em `.openai/hosting.json` e as migrações na versão do projeto. Depois da publicação, confira a vitrine, um produto, o Mapa de Sabores e o painel com uma conta autorizada. Quando houver mudança em autenticação, teste também confirmação, recuperação e vínculo de identidade.
 
 Em uma hospedagem externa, a aplicação precisa de um ambiente compatível com Workers e D1 ou de uma adaptação equivalente da API e da persistência. O login ChatGPT depende dos cabeçalhos de identidade verificada fornecidos pelo Sites. Fora dessa plataforma, configure um mecanismo de sessão validado no servidor antes de expor conta, painel e checkout. O backup e o catálogo são exportados pelo painel, e os dados operacionais precisam de uma rotina de migração para a base de destino.
+
+Consulte o [manual de implantação externa](IMPLANTACAO_EXTERNA.md) para configurar o Wrangler, o D1 e o Supabase passo a passo.
