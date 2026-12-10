@@ -704,8 +704,8 @@ async function admin() {
   let tab='orders';
   const statusLabel = status => data.statuses[status];
   const actionNames={paid:'Confirmar pagamento',preparing:'Marcar em preparo',completed:'Concluir pedido',cancelled:'Cancelar pedido'};
-  function orders(){
-    return data.orders.length?data.orders.map(order=>'<article class="panel"><h3>'+esc(order.name)+'</h3><p class="muted">'+esc(statusesDate.format(new Date(order.createdAt)))+' · '+esc(order.id)+'</p><p><strong>'+esc(statusLabel(order.status))+'</strong> · '+money(order.total)+'</p><p>'+esc(order.phone)+' · '+esc(order.freight.name)+' '+esc(order.freight.cep||'')+(order.address?' · '+esc(order.address):'')+' · Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p><ul>'+order.items.map(p=>'<li>'+p.quantity+' × '+esc(p.name)+' · '+money(p.price)+'</li>').join('')+'</ul><div class="actions">'+(data.transitions[order.status]||[]).map(status=>'<button data-order="'+esc(order.id)+'" data-status="'+status+'">'+actionNames[status]+'</button>').join('')+'</div></article>').join(''):'<p>Nenhum pedido recebido.</p>';
+  function orders(items){
+    return items.map(order=>'<article class="panel"><h3>'+esc(order.name)+'</h3><p class="muted">'+esc(statusesDate.format(new Date(order.createdAt)))+' · '+esc(order.id)+'</p><p><strong>'+esc(statusLabel(order.status))+'</strong> · '+money(order.total)+'</p><p>'+esc(order.phone)+' · '+esc(order.freight.name)+' '+esc(order.freight.cep||'')+(order.address?' · '+esc(order.address):'')+' · Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p><ul>'+order.items.map(p=>'<li>'+p.quantity+' × '+esc(p.name)+' · '+money(p.price)+'</li>').join('')+'</ul><div class="actions">'+(data.transitions[order.status]||[]).map(status=>'<button data-order="'+esc(order.id)+'" data-status="'+status+'">'+actionNames[status]+'</button>').join('')+'</div></article>').join('');
   }
   function options(list,value) {
     return list.map(item=>'<option '+(item===value?'selected':'')+'>'+esc(item)+'</option>').join('');
@@ -728,9 +728,8 @@ async function admin() {
         (canEdit?'<button class="primary">Salvar '+label.toLowerCase()+'</button>':'<p class="muted">Somente visualização.</p>')+'</form>';
     }).join('');
   }
-  function users() {
-    return '<section class="panel stack"><h2>Usuários</h2><p class="muted">O operador precisa entrar em Minha conta uma vez para aparecer nesta lista.</p><label>Buscar usuário<input type="search" id="user-search" placeholder="Nome ou e-mail"></label>'+
-      data.users.map(user=>'<form class="user-row" data-user="'+esc(user.id)+'" data-user-search="'+esc(norm(user.name)+' '+norm(user.email))+'"><div><strong>'+esc(user.name||user.email)+'</strong><br><span class="muted">'+esc(user.email)+'</span></div><label>Grupo<select name="role">'+selectOptions(roleNames,user.role)+'</select></label><button>Salvar acesso</button></form>').join('')+'</section>';
+  function users(items) {
+    return items.map(user=>'<form class="user-row" data-user="'+esc(user.id)+'"><div><strong>'+esc(user.name||user.email)+'</strong><br><span class="muted">'+esc(user.email)+'</span></div><label>Grupo<select name="role">'+selectOptions(roleNames,user.role)+'</select></label><button>Salvar acesso</button></form>').join('');
   }
   function permissions(){
     return '<form id="permissions" class="panel stack"><h2>Permissões de Logística</h2><p>O grupo pode consultar pedidos, marcar o preparo e concluir pedidos pagos. Controle abaixo o acesso às configurações da loja.</p>'+
@@ -743,9 +742,8 @@ async function admin() {
       '<label>Valor do desconto<input name="amount" type="number" min=".01" step=".01" '+(coupon.kind==='percent'?'max="100" ':'')+'required value="'+(coupon.amount?coupon.amount/100:'')+'"></label>'+
       '<label class="check"><input name="active" type="checkbox" '+(coupon.active===0?'':'checked')+'> Cupom ativo</label><button class="primary">'+(coupon.code?'Salvar cupom':'Criar cupom')+'</button></form>';
   }
-  function coupons(){
-    return '<div class="panel"><h2>Criar cupom</h2><p class="muted">O desconto é aplicado aos produtos da sacola. Cada pedido aceita um cupom.</p>'+couponForm()+'</div>'+
-      data.coupons.map(coupon=>'<details class="panel"><summary>'+esc(coupon.code)+' · '+(coupon.kind==='percent'?String(coupon.amount/100).replace('.',',')+'%':money(coupon.amount))+' · '+(coupon.active?'Ativo':'Inativo')+'</summary>'+couponForm(coupon)+'</details>').join('');
+  function coupons(items){
+    return items.map(coupon=>'<details class="panel admin-record"><summary><strong>'+esc(coupon.code)+'</strong><span>'+(coupon.kind==='percent'?String(coupon.amount/100).replace('.',',')+'%':money(coupon.amount))+' · '+(coupon.active?'Ativo':'Inativo')+'</span></summary>'+couponForm(coupon)+'</details>').join('');
   }
   function backup(){
     return `<section class="panel stack">
@@ -804,12 +802,90 @@ async function admin() {
       input.disabled=false;
     }
   }
+  function productsList(items){
+    return items.map(p=>{
+      const state=p.deleted?'Na lixeira':p.active===false?'Oculto':p.inStock===false?'Fora de estoque':'Na vitrine';
+      const action=p.deleted
+        ? '<button type="button" data-restore="'+esc(p.id)+'">Restaurar produto</button>'
+        : p.hasOrders
+          ? '<p class="muted">Este produto tem pedidos vinculados. Para removê-lo da vitrine, desmarque “Exibir no catálogo”.</p>'
+          : '<button type="button" class="remove-product" data-remove-product="'+esc(p.id)+'">Excluir produto</button>';
+      return '<details class="panel admin-record"><summary><strong>'+esc(p.name)+'</strong><span>'+esc(p.brand)+' · '+esc(p.category)+' · '+state+' · '+(p.price===null?'Preço a confirmar':money(priceOf(p)))+'</span></summary>'+
+        (!p.deleted?productForm(p):'')+'<div class="actions admin-record-actions">'+action+'</div></details>';
+    }).join('');
+  }
+  const pageSize=12;
+  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',page:1},orders:{q:'',status:'',page:1},coupons:{q:'',status:'',page:1}};
+  const availableStatus={all:'Incluir a lixeira',active:'Na vitrine',out:'Fora de estoque',hidden:'Ocultos',seasonal:'Sazonais',deleted:'Lixeira'};
+  function filters(key) {
+    const state=listState[key];
+    const labels={
+      products:['Buscar produto','Nome, estilo ou marca','Situação','Produtos cadastrados',availableStatus],
+      users:['Buscar usuário','Nome, e-mail ou telefone','Grupo','Todos os grupos',roleNames],
+      orders:['Buscar pedido','Código, cliente ou telefone','Status','Todos os status',data.statuses],
+      coupons:['Buscar cupom','Digite o código','Situação','Todos os cupons',{active:'Ativos',inactive:'Inativos'}]
+    };
+    const [label,placeholder,filterLabel,defaultLabel,values]=labels[key];
+    const dropdown=(name,title,first,choices)=>'<label>'+title+'<select data-list-field="'+name+'"><option value="">'+first+'</option>'+selectOptions(choices,state[name])+'</select></label>';
+    return '<section class="admin-directory"><div class="admin-filters"><label>'+label+'<input type="search" data-list-field="q" value="'+esc(state.q)+'" placeholder="'+placeholder+'"></label>'+
+      dropdown('status',filterLabel,defaultLabel,values)+(key==='products'?dropdown('brand','Marca','Todas as marcas',Object.fromEntries(brands.map(b=>[b,b])))+
+      dropdown('category','Categoria','Todas as categorias',Object.fromEntries(categories.map(c=>[c,c]))):'')+
+      '</div><p id="admin-count" class="muted" role="status"></p><div id="admin-results"></div><div id="admin-pagination" class="actions"></div></section>';
+  }
+  function localList(key,state) {
+    if(key==='products'){
+      const conditions={all:()=>true,active:p=>p.active!==false,out:p=>p.inStock===false,hidden:p=>p.active===false,seasonal:p=>p.seasonal,deleted:p=>p.deleted};
+      return data.products.filter(p=>(state.status==='all'||state.status==='deleted'||!p.deleted)&&
+        (!state.status||conditions[state.status](p))&&(!state.brand||p.brand===state.brand)&&(!state.category||p.category===state.category)&&
+        searchMatches(state.q,[p.name,p.brand,p.category,p.style,p.id])).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+    }
+    if(key==='users') return data.users.filter(u=>(!state.status||u.role===state.status)&&searchMatches(state.q,[u.name,u.email,u.phone]));
+    return data.coupons.filter(c=>(!state.status||Boolean(c.active)===(state.status==='active'))&&searchMatches(state.q,[c.code]));
+  }
+  let listRequest=0;
+  let searchTimer;
+  async function renderList() {
+    const key=tab;
+    const state=listState[key];
+    const request=++listRequest;
+    if(!state) return;
+    const results=content.querySelector('#admin-results');
+    const counter=content.querySelector('#admin-count');
+    const pagination=content.querySelector('#admin-pagination');
+    let total,items;
+    if(key==='orders') {
+      counter.textContent='Buscando pedidos…';
+      results.replaceChildren();pagination.replaceChildren();
+      try {
+        const query=new URLSearchParams({q:state.q,status:state.status,page:state.page});
+        const result=await api('admin/orders?'+query);
+        if(request!==listRequest) return;
+        ({total,orders:items}=result);
+        state.page=result.page;
+      } catch(error){if(request===listRequest) counter.textContent=error.message;return;}
+    } else {
+      const filtered=localList(key,state);
+      total=filtered.length;
+      state.page=Math.min(state.page,Math.max(1,Math.ceil(total/pageSize)));
+      items=filtered.slice((state.page-1)*pageSize,state.page*pageSize);
+    }
+    const render={orders,products:productsList,users,coupons};
+    results.innerHTML=items.length?render[key](items):'<div class="empty-state"><p>Nenhum registro encontrado.</p></div>';
+    counter.textContent=total+(total===1?' registro':' registros');
+    const pages=Math.ceil(total/pageSize);
+    pagination.innerHTML=pages>1?'<button type="button" data-list-page="-1" '+(state.page===1?'disabled':'')+'>Anterior</button><span>Página '+state.page+' de '+pages+'</span><button type="button" data-list-page="1" '+(state.page===pages?'disabled':'')+'>Próxima</button>':'';
+  }
   const tabs={orders:'Pedidos',products:'Produtos',settings:'Configurações',coupons:'Cupons',users:'Usuários',permissions:'Permissões',backup:'Backup e catálogo'};
   function draw(message=''){
     const visible=data.role==='admin'?Object.keys(tabs):['orders',...(Object.values(data.permissions).some(p=>p!=='none')?['settings']:[])];
     if(!visible.includes(tab)) tab='orders';
-    const bodies={orders,settings,users,permissions,coupons,backup,products:()=>'<details class="panel"><summary>Adicionar produto</summary>'+productForm()+'</details>'+data.products.map(p=>'<details class="panel"><summary>'+esc(p.name)+' · '+esc(p.brand)+' · '+(p.inStock===false?'Fora de estoque':p.price===null?'Preço a confirmar':money(priceOf(p)))+'</summary>'+productForm(p)+'</details>').join('')};
-    content.innerHTML='<nav aria-label="Administração" class="actions admin-tabs">'+visible.map(id=>'<button data-tab="'+id+'" aria-pressed="'+(id===tab)+'">'+tabs[id]+'</button>').join('')+'<button data-refresh>Atualizar</button></nav><p class="message" role="status">'+esc(message)+'</p>'+bodies[tab]();
+    clearTimeout(searchTimer);
+    const body=listState[tab]?filters(tab):{settings,permissions,backup}[tab]();
+    const forms={
+      products:()=>'<details class="panel"><summary>Adicionar produto</summary>'+productForm()+'</details>',
+      coupons:()=>'<details class="panel"><summary>Criar cupom</summary>'+couponForm()+'</details>'
+    };
+    content.innerHTML='<nav aria-label="Administração" class="actions admin-tabs">'+visible.map(id=>'<button data-tab="'+id+'" aria-pressed="'+(id===tab)+'">'+tabs[id]+'</button>').join('')+'<button data-refresh>Atualizar</button></nav><p class="message" role="status">'+esc(message)+'</p>'+(forms[tab]?.()||'')+body;
     const importForm=content.querySelector('#catalog-import');
     if(importForm) importForm.elements.file.onchange=()=>{
       importForm.dataset.confirmation='';
@@ -817,14 +893,29 @@ async function admin() {
       importForm.querySelector('[data-import-preview]').replaceChildren();
       importForm.querySelector('[data-import-confirm]').hidden=true;
     };
-    content.querySelector('#user-search')?.addEventListener('input',event=>{
-      const query=norm(event.currentTarget.value.trim());
-      content.querySelectorAll('[data-user]').forEach(row=>row.hidden=!row.dataset.userSearch.includes(query));
-    });
-    content.querySelectorAll('[data-coupon] select').forEach(select=>{
-      select.onchange=()=>{select.form.elements.amount.max=select.value==='percent'?'100':'999999.99';};
-    });
+    renderList();
   }
+  content.oninput=event=>{
+    const field=event.target;
+    if(field.dataset.listField!=='q') return;
+    listState[tab].q=field.value;
+    listState[tab].page=1;
+    clearTimeout(searchTimer);
+    if(tab==='orders'){
+      listRequest++;
+      searchTimer=setTimeout(renderList,240);
+    } else renderList();
+  };
+  content.onchange=event=>{
+    const field=event.target;
+    if(field.dataset.listField && field.dataset.listField!=='q'){
+      listState[tab][field.dataset.listField]=field.value;
+      listState[tab].page=1;
+      clearTimeout(searchTimer);
+      renderList();
+    }
+    if(field.matches('[data-coupon] select')) field.form.elements.amount.max=field.value==='percent'?'100':'999999.99';
+  };
   async function update(path,payload){
     await api('admin/'+path,'PUT',payload);
     data=await api('admin');
@@ -837,6 +928,18 @@ async function admin() {
     if(button.dataset.tab){tab=button.dataset.tab;draw();return;}
     try{
       if(button.hasAttribute('data-refresh')){data=await api('admin');draw();return;}
+      if(button.dataset.listPage){
+        listState[tab].page+=Number(button.dataset.listPage);
+        await renderList();
+        return;
+      }
+      if(button.dataset.removeProduct || button.dataset.restore){
+        const restore=Boolean(button.dataset.restore);
+        if(!restore&&!confirm('Excluir este produto do catálogo? Você poderá restaurá-lo pela lixeira.')) return;
+        button.disabled=true;
+        await update('product-removal',{id:button.dataset.restore||button.dataset.removeProduct,restore});
+        return;
+      }
       if(button.dataset.order){
         if(button.dataset.status==='cancelled'&&!confirm('Cancelar este pedido?')) return;
         button.disabled=true;

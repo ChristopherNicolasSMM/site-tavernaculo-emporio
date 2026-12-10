@@ -203,3 +203,11 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .pairing-tip p:last-child,.pairing-note{color:var(--muted);margin-bottom:0}
 .pairing-note{margin:0 0 1rem}
 .flavor-list .product-badges{margin:.35rem 0 0}
+.admin-directory{margin-top:1rem}
+.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:.75rem;padding:1rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.admin-directory #admin-count{margin:.65rem 0}
+.admin-record summary{padding:.15rem 0}
+.admin-record summary span{display:block;margin:.22rem 0 .45rem;color:var(--muted);font-size:.88rem}
+.admin-record form,.admin-record-actions{margin-top:.7rem}
+.remove-product{color:#f5bbb0;border-color:#8f5750}
+#admin-pagination{margin-top:1rem;align-items:center}

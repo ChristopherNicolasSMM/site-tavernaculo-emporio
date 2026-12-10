@@ -39,11 +39,11 @@ async function config(db) {
     contact:contact ?? stored?.contact ?? ''
   };
 }
-async function products(db) {
+async function products(db, includeDeleted = false) {
   const {results} = await db.prepare('SELECT id, data FROM products').all();
   const items = new Map(catalog.map(p => [p.id,{photos:[],...p,price:null,promo:null,active:true}]));
   for(const {id,data} of results) items.set(id,JSON.parse(data));
-  return [...items.values()].map(item=>({inStock:true,seasonal:false,...item}));
+  return [...items.values()].filter(item=>includeDeleted || !item.deleted).map(item=>({inStock:true,seasonal:false,...item}));
 }
 async function readBody(request, limit = 30000) {
   const raw = await request.text();
@@ -299,7 +299,7 @@ function importProduct(entry, current, id) {
 async function importCatalog(request, db) {
   const {file, confirmation}=(await readBody(request,importLimit))??{};
   requireValue(file?.format===catalogFormat && file.version===1 && Array.isArray(file.products) && file.products.length>0 && file.products.length<=500,'Use um catálogo JSON exportado pelo Tavernáculo, com até 500 produtos por arquivo.');
-  const current=await products(db);
+  const current=await products(db,true);
   const byId=new Map(current.map(p=>[p.id,p]));
   const byName=new Map();
   for (const product of current) {
@@ -322,6 +322,7 @@ async function importCatalog(request, db) {
       const named=byName.get(key)??[];
       requireValue(match?!named.some(p=>p.id!==match.id):named.length<=1,'Há mais de um registro possível para esta marca e nome. Confira o identificador.');
       const existing=match??named[0];
+      requireValue(!existing?.deleted,'Restaure este produto na lixeira antes de importá-lo.',409);
       const id=existing?.id||incomingId;
       requireValue(!names.has(key) && (!id||!ids.has(id)),'Produto repetido no arquivo.');
       names.add(key);
@@ -344,10 +345,32 @@ async function importCatalog(request, db) {
   requireValue(confirmation===token,'O catálogo mudou desde a análise. Revise o arquivo novamente.',409);
   const changes=plan.filter(item=>item.action!=='same').map(({product})=>({...product,id:product.id||crypto.randomUUID()}));
   if(changes.length) {
-    await db.prepare("INSERT INTO products (id,data) SELECT json_extract(value,'$.id'), value FROM json_each(?) WHERE 1 ON CONFLICT(id) DO UPDATE SET data=excluded.data")
+    await db.prepare("INSERT INTO products (id,data) SELECT json_extract(value,'$.id'), value FROM json_each(?) WHERE 1 ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE COALESCE(json_extract(products.data,'$.deleted'),0)=0")
       .bind(JSON.stringify(changes)).run();
   }
   return json({ok:true,tally});
+}
+const orderedProductIds = `
+  SELECT DISTINCT json_extract(item.value,'$.id') AS id
+  FROM orders JOIN json_each(orders.data,'$.items') AS item
+  WHERE json_type(item.value,'$.id')='text'
+`;
+async function productRemoval(db,id,restore) {
+  const product=(await products(db,true)).find(item=>item.id===id);
+  requireValue(product,'Produto não encontrado.',404);
+  if(restore){
+    const result=await db.prepare("UPDATE products SET data=json_remove(data,'$.deleted') WHERE id=? AND json_extract(data,'$.deleted')=1").bind(id).run();
+    requireValue(result.meta.changes===1,'O produto já foi restaurado.',409);
+    return;
+  }
+  requireValue(!product.deleted,'O produto já está na lixeira.',409);
+  // The same database write that marks the item also checks order references.
+  const result=await db.prepare(`
+    INSERT INTO products (id,data)
+    SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM (${orderedProductIds}) WHERE id=?)
+    ON CONFLICT(id) DO UPDATE SET data=json_set(products.data,'$.deleted',json('true'))
+  `).bind(id,JSON.stringify({...product,deleted:true}),id).run();
+  requireValue(result.meta.changes===1,'Este produto tem pedidos vinculados. Você pode ocultá-lo do catálogo.',409);
 }
 async function admin(request, env, path, method) {
   const db = env.DB;
@@ -367,18 +390,41 @@ async function admin(request, env, path, method) {
     if(method==='PUT' && path==='/api/admin/catalog-file') return importCatalog(request,db);
     return json({error:'Método indisponível.'},405);
   }
+  if(path==='/api/admin/orders' && method==='GET'){
+    const params=new URL(request.url).searchParams;
+    const status=params.get('status')||'';
+    requireValue(!status||Object.hasOwn(statuses,status),'Status inválido.');
+    const query=clean(params.get('q'),160).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+    const words=query.split(/\s+/).filter(Boolean).slice(0,10);
+    const page=Math.min(100000,Math.max(1,Number.parseInt(params.get('page'),10)||1));
+    const term="id || ' ' || COALESCE(json_extract(data,'$.name'),'') || ' ' || COALESCE(json_extract(data,'$.phone'),'')";
+    const accents=[['áàâãä','a'],['éèêë','e'],['íìîï','i'],['óòôõö','o'],['úùûü','u'],['ç','c']];
+    let search=term;
+    for(const [chars,plain] of accents) for(const char of chars+chars.toUpperCase()) search="replace("+search+",'"+char+"','"+plain+"')";
+    search='lower('+search+')';
+    const conditions=[...(status?['status=?']:[]),...words.map(()=>"instr("+search+",?)>0")];
+    const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
+    const args=[...(status?[status]:[]),...words];
+    const total=(await db.prepare('SELECT COUNT(*) AS total FROM orders'+where).bind(...args).first()).total;
+    const size=12;
+    const current=Math.min(page,Math.max(1,Math.ceil(total/size)));
+    const {results}=await db.prepare('SELECT id,status,created_at,data FROM orders'+where+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?')
+      .bind(...args,size,(current-1)*size).all();
+    return json({orders:results.map(orderView),total,page:current,size});
+  }
   if (path === '/api/admin' && method === 'GET') {
-    const {results} = await db.prepare('SELECT id,status,created_at,data FROM orders ORDER BY created_at DESC LIMIT 300').all();
     const allSettings = await config(db);
     const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
-    const data = {role:user.role,settings,permissions,orders:results.map(orderView),statuses,transitions:allowedTransitions};
+    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions};
     if (isAdmin) {
-      const [items,users,coupons] = await Promise.all([
-        products(db),
-        db.prepare("SELECT id,email,role,json_extract(profile,'$.name') AS name FROM accounts ORDER BY email").all(),
-        db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all()
+      const [items,users,coupons,ordered] = await Promise.all([
+        products(db,true),
+        db.prepare("SELECT id,email,role,json_extract(profile,'$.name') AS name,json_extract(profile,'$.phone') AS phone FROM accounts ORDER BY email").all(),
+        db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all(),
+        db.prepare(orderedProductIds).all()
       ]);
-      Object.assign(data,{products:items,users:users.results,coupons:coupons.results,logistics});
+      const linked=new Set(ordered.results.map(row=>row.id));
+      Object.assign(data,{products:items.map(item=>({...item,hasOrders:linked.has(item.id)})),users:users.results,coupons:coupons.results,logistics});
     }
     return json(data);
   }
@@ -431,11 +477,19 @@ async function admin(request, env, path, method) {
     }
     return json({ok:true});
   }
+  if(path==='/api/admin/product-removal'){
+    requireValue(typeof value.restore==='boolean','Ação inválida.');
+    await productRemoval(db,clean(value.id,60),value.restore);
+    return json({ok:true});
+  }
   if(path==='/api/admin/product') {
     const id=clean(value.id,60)||crypto.randomUUID();
-    const existing=(await products(db)).find(p=>p.id===id);
+    const existing=(await products(db,true)).find(p=>p.id===id);
+    requireValue(!existing?.deleted,'Restaure o produto antes de editar.',409);
     const product=productRecord(id,value,existing);
-    await db.prepare('INSERT INTO products VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(id,JSON.stringify(product)).run();
+    const result=await db.prepare("INSERT INTO products VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE COALESCE(json_extract(products.data,'$.deleted'),0)=0")
+      .bind(id,JSON.stringify(product)).run();
+    requireValue(result.meta.changes===1,'Restaure o produto antes de editar.',409);
     return json({ok:true});
   }
   if(path==='/api/admin/order'){
@@ -503,7 +557,7 @@ async function api(request, env, path) {
       WHERE NOT EXISTS (
         SELECT 1 FROM json_each(?) AS requested
         JOIN products AS product ON product.id=requested.value
-        WHERE json_extract(product.data,'$.inStock')=0
+        WHERE json_extract(product.data,'$.inStock')=0 OR json_extract(product.data,'$.deleted')=1
       )
       ON CONFLICT(id) DO NOTHING
     `).bind(id,JSON.stringify(data),owner,JSON.stringify(items.map(item=>item.id))).run();
