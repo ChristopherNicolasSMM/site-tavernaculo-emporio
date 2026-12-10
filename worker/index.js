@@ -274,17 +274,6 @@ function productRecord(id, value, existing) {
   const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true,inStock:value.inStock??existing?.inStock??true,seasonal:value.seasonal??existing?.seasonal??false};
   requireValue(product.name && product.description && brands.includes(product.brand) && categories.includes(product.category),'Preencha nome, marca, categoria e descrição.');
   requireValue(product.promo===null || product.price!==null && product.promo<product.price,'O preço promocional precisa ser menor que o preço normal.');
-  return product;
-}
-function productKey(brand,name) {
-  return JSON.stringify([brand,name.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim()]);
-}
-function importProduct(entry, current, id) {
-  const value={photos:[],pairings:[],price:null,promo:null,active:true,...current,...entry};
-  for (const name of ['active','artwork']) {
-    requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
-  }
-  const product=productRecord(id,value,current);
   if (value.sensory!==undefined) product.sensory=list(value.sensory);
   if (value.specs!==undefined) {
     requireValue(Array.isArray(value.specs) && value.specs.length<=20,'Ficha técnica inválida.');
@@ -296,6 +285,16 @@ function importProduct(entry, current, id) {
     });
   }
   return product;
+}
+function productKey(brand,name) {
+  return JSON.stringify([brand,name.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim()]);
+}
+function importProduct(entry, current, id) {
+  const value={photos:[],pairings:[],price:null,promo:null,active:true,...current,...entry};
+  for (const name of ['active','artwork']) {
+    requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
+  }
+  return productRecord(id,value,current);
 }
 async function importCatalog(request, db) {
   const {file, confirmation}=(await readBody(request,importLimit))??{};

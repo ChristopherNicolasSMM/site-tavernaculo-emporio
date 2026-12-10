@@ -4,38 +4,51 @@
     "name": "Sussuarana",
     "brand": "Brasiliano",
     "category": "Cervejas",
-    "style": "Brazilian (2x Pale) Lager · International Pale Lager",
-    "description": "Uma homenagem ao clima tropical. Leve, corpo suave e espuma cremosa. Utiliza lúpulo Saaz brasileiro para um aroma floral e especiado sutil. O toque de Melanoidina garante retenção de espuma e um corpo mais redondo. Refrescância pura.",
+    "style": "Pale Lager · Extra-Nacional",
+    "description": "Uma lager clara da Brasiliano, produzida em Ribeirão Preto em parceria com a Valirian. O malte nacional traz notas suaves de cereais e pão, e o lúpulo Saaz brasileiro acrescenta um toque floral e condimentado. Corpo leve, amargor discreto e final seco.",
     "profile": "Leve e refrescante",
     "pairings": [
-      "Frutos do mar",
-      "Saladas e peixes grelhados",
-      "Queijos frescos",
-      "Comida japonesa",
-      "Bolinho de Camarão com Catupiry",
-      "Bolinho de Arroz de Pato",
-      "Bolinho de Queijo Minas com Goiabada",
-      "Mandioca frita com aioli",
-      "Vinagrete de manga"
+      "Frango grelhado ou espetinhos",
+      "Peixe na chapa",
+      "Milho, cuscuz de milho e mandioca",
+      "Pizza de muçarela ou marguerita",
+      "Queijo minas ou gouda jovem",
+      "Bolinho de Malte Defumado"
     ],
     "specs": [
       {
         "label": "ABV",
-        "val": "4,45%"
+        "val": "4,5%"
       },
       {
         "label": "IBU",
-        "val": "18,8"
+        "val": "11,5"
+      },
+      {
+        "label": "EBC",
+        "val": "11,6"
+      },
+      {
+        "label": "Origem",
+        "val": "Ribeirão Preto, SP"
+      },
+      {
+        "label": "Parceria",
+        "val": "Cervejaria Valirian"
+      },
+      {
+        "label": "Referência BJCP",
+        "val": "2A · International Pale Lager"
       }
     ],
     "sensory": [
-      "Suave/Refrescante",
-      "Suave",
-      "Cremosa (Melanoidina)",
-      "Altíssima"
+      "Cereais e pão",
+      "Floral",
+      "Especiarias sutis",
+      "Final seco"
     ],
     "photos": [
-      "/media/sussuarana-1"
+      "/media/rotulo-brasiliano-sussuarana"
     ],
     "artwork": true
   },
@@ -44,74 +57,104 @@
     "name": "Capibeer",
     "brand": "Brasiliano",
     "category": "Cervejas",
-    "style": "Sour Autoral · Manipueira · Fermentação Mista",
-    "description": "Sour de fermentação mista com notas cítricas, herbais e terrosas. Uma cerveja de acidez alta e amargor discreto.",
-    "profile": "Ácida e frutada",
+    "style": "Cerveja selvagem com manipueira · Fermentação mista",
+    "description": "A Capibeer tem a mandioca como referência de território. A receita autoral da Brasiliano usa manipueira, passa por fermentação mista e amadurece em madeira. A acidez integrada vem acompanhada de notas terrosas e de um leve caráter selvagem, com final seco e persistente.",
+    "profile": "Ácida e rústica",
     "pairings": [
-      "Carnes de sol e carne de bode",
-      "Queijos artesanais curados",
-      "Moqueca e pratos apimentados",
-      "Frutos do mar defumados",
-      "Bolinho de Carne de Sol com Queijo Coalho",
-      "Bolinho de Feijoada",
-      "Bolinho de Mandioca com Carne Seca",
-      "Pé de moleque",
-      "Doce de leite com castanha"
+      "Queijos curados ou de mofo branco",
+      "Peixes defumados ou curados",
+      "Carnes suínas e embutidos",
+      "Picles e conservas",
+      "Pães rústicos de fermentação natural",
+      "Bolinho de Mandioca com Carne Seca"
     ],
     "specs": [
       {
         "label": "ABV",
-        "val": "4,7%"
+        "val": "4,5%"
       },
       {
         "label": "IBU",
-        "val": "9,6"
+        "val": "11,5"
+      },
+      {
+        "label": "EBC",
+        "val": "11,6"
+      },
+      {
+        "label": "Origem",
+        "val": "Ribeirão Preto, SP"
+      },
+      {
+        "label": "Parceria",
+        "val": "Cervejaria Valirian"
+      },
+      {
+        "label": "Referência BJCP",
+        "val": "28B · Mixed-Fermentation Sour Beer; 28C · Wild Specialty Beer"
       }
     ],
     "sensory": [
-      "Muito Baixo",
-      "Alta (Sour)",
-      "Excepcional",
-      "Alta"
-    ]
+      "Acidez integrada",
+      "Notas terrosas",
+      "Caráter selvagem",
+      "Final seco e persistente"
+    ],
+    "photos": [
+      "/media/rotulo-brasiliano-capibeer"
+    ],
+    "artwork": true
   },
   {
     "id": "maracutaya",
     "name": "Maracutaya",
     "brand": "Brasiliano",
     "category": "Cervejas",
-    "style": "Fruit Beer · Maracujá & Pitaya Vermelha",
-    "description": "Uma explosão tropical. Cerveja com maracujá e pitaya vermelha. A base de trigo e aveia dá corpo cremoso, enquanto os lúpulos Alora e Citra adicionam notas de pêssego, melão e frutas cítricas. O resultado é uma cerveja refrescante, levemente ácida e muito aromática.",
+    "style": "Fruit Beer · Maracujá e pitaya",
+    "description": "A fruit beer tropical da Brasiliano, em parceria com a Valirian. O maracujá conduz o aroma e a pitaya completa a receita. Tem corpo leve a médio, acidez refrescante e final seco. Trapaça & Sabor é o tema do rótulo.",
     "profile": "Ácida e frutada",
     "pairings": [
-      "Salada de frutas",
-      "Ceviche",
-      "Sobremesas cítricas",
-      "Frango grelhado",
-      "Bolinho de Maracujá com Calda de Chocolate Branco",
-      "Bolinho de Frango com Requeijão e Pitaya",
-      "Bolinho de Tapioca com Coco",
-      "Tábua de frutas vermelhas",
-      "Iogurte natural com mel"
+      "Ceviche e peixes marinados",
+      "Camarão grelhado",
+      "Tacos e pratos com toque cítrico",
+      "Carnes suínas agridoce",
+      "Queijos cremosos",
+      "Cheesecake e sobremesas cítricas"
     ],
     "specs": [
       {
         "label": "ABV",
-        "val": "5,43%"
+        "val": "4,5%"
       },
       {
         "label": "IBU",
-        "val": "16,8"
+        "val": "11,5"
+      },
+      {
+        "label": "EBC",
+        "val": "11,6"
+      },
+      {
+        "label": "Origem",
+        "val": "Ribeirão Preto, SP"
+      },
+      {
+        "label": "Parceria",
+        "val": "Cervejaria Valirian"
+      },
+      {
+        "label": "Referência BJCP",
+        "val": "29A · Fruit Beer"
       }
     ],
     "sensory": [
-      "Suave",
-      "Cremoso (Aveia)",
-      "Maracujá · Pitaya · Cítrico",
-      "Alta"
+      "Aroma de maracujá",
+      "Pitaya",
+      "Acidez equilibrada",
+      "Final seco"
     ],
     "photos": [
-      "/media/maracutaya-1"
+      "/media/rotulo-brasiliano-maracutaya"
     ],
     "artwork": true
   },
