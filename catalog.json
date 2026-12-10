@@ -199,9 +199,9 @@
     "name": "Juramento do Aventureiro",
     "brand": "Valirian",
     "category": "Cervejas",
-    "style": "American Amber Ale",
-    "description": "Uma cerveja de corpo médio-alto, onde o malte caramelado e o amargor firme se encontram. Apresenta notas de caramelo, torrado suave e frutas escuras. O final é seco com um amargor duradouro que limpa o paladar.",
-    "profile": "Maltada e caramelada",
+    "style": "Pale Ale",
+    "description": "A Pale Ale da Valirian que abre a jornada do aventureiro. Uma cerveja de perfil lupulado e amargor presente, com o malte dando sustentação ao conjunto.",
+    "profile": "Lupulada",
     "pairings": [
       "Carnes grelhadas (contra-filé)",
       "Hambúrgueres artesanais",
@@ -213,22 +213,16 @@
       "Onion Rings crocantes",
       "Mandioca Frita com farofa de bacon"
     ],
-    "specs": [
-      {
-        "label": "ABV",
-        "val": "6,35%"
-      },
-      {
-        "label": "IBU",
-        "val": "34,1"
-      }
-    ],
+    "specs": [],
     "sensory": [
-      "Intenso",
-      "Médio-Alto",
-      "Pronunciado",
-      "Moderada"
-    ]
+      "Malte",
+      "Lúpulo",
+      "Amargor presente"
+    ],
+    "photos": [
+      "/media/valirian-rotulo-juramento"
+    ],
+    "artwork": true
   },
   {
     "id": "guarda",
@@ -268,7 +262,7 @@
   },
   {
     "id": "druida",
-    "name": "Sangue de Druida V2",
+    "name": "Sangue de Druida",
     "brand": "Valirian",
     "category": "Cervejas",
     "style": "Irish Red Ale",
@@ -302,15 +296,13 @@
       "Muito Alta"
     ],
     "photos": [
-      "/media/druida-1",
-      "/media/druida-2",
-      "/media/druida-3"
+      "/media/valirian-rotulo-druida"
     ],
     "artwork": true
   },
   {
     "id": "orvalho",
-    "name": "Orvalho de Valiran",
+    "name": "Orvalho de Valirian",
     "brand": "Valirian",
     "category": "Cervejas",
     "style": "Witbier · Belgian Wheat",
@@ -344,7 +336,7 @@
       "Muito Alta"
     ],
     "photos": [
-      "/media/orvalho-1"
+      "/media/valirian-rotulo-orvalho"
     ],
     "artwork": true
   },
@@ -382,7 +374,11 @@
       "Leve-Médio",
       "Banana · Cravo · Baunilha",
       "Excepcional"
-    ]
+    ],
+    "photos": [
+      "/media/valirian-rotulo-tempestade"
+    ],
+    "artwork": true
   },
   {
     "id": "nefertari",
@@ -418,7 +414,11 @@
       "Leve",
       "Alta",
       "Alta"
-    ]
+    ],
+    "photos": [
+      "/media/valirian-rotulo-nefertari"
+    ],
+    "artwork": true
   },
   {
     "id": "elixir",
@@ -454,7 +454,11 @@
       "Leve",
       "Explosivo (Tropical)",
       "Máxima"
-    ]
+    ],
+    "photos": [
+      "/media/valirian-rotulo-elixir"
+    ],
+    "artwork": true
   },
   {
     "id": "s2m-0",
@@ -669,5 +673,100 @@
       }
     ],
     "sensory": []
+  },
+  {
+    "id": "garra-de-basilisco",
+    "name": "Garra de Basilisco",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Double IPA",
+    "description": "Uma Double IPA da Valirian para quem busca intensidade de lúpulo e amargor.",
+    "profile": "Lupulada",
+    "pairings": [
+      "Hambúrguer grelhado",
+      "Cheddar curado"
+    ],
+    "specs": [],
+    "sensory": [],
+    "photos": [
+      "/media/valirian-rotulo-garra-de-basilisco"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "festa-da-colheita",
+    "name": "Festa da Colheita",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Märzen",
+    "description": "Uma lager de inspiração alemã, com perfil maltado e notas que remetem a pão tostado.",
+    "profile": "Maltada e caramelada",
+    "pairings": [
+      "Linguiça grelhada",
+      "Porco assado"
+    ],
+    "specs": [],
+    "sensory": [],
+    "photos": [
+      "/media/valirian-rotulo-festa-da-colheita"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "selo-dos-tres-reinos",
+    "name": "Selo dos Três Reinos",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Belgian Tripel",
+    "description": "Uma Tripel de inspiração belga. O estilo costuma trazer notas frutadas e condimentadas, com final seco.",
+    "profile": "Especiada",
+    "pairings": [
+      "Queijos curados",
+      "Frango assado"
+    ],
+    "specs": [],
+    "sensory": [],
+    "photos": [
+      "/media/valirian-rotulo-selo-dos-tres-reinos"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "anao-da-montanha",
+    "name": "Anão da Montanha",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Rauchbier",
+    "description": "Uma cerveja de inspiração alemã em que o malte defumado é a assinatura do estilo.",
+    "profile": "Defumada",
+    "pairings": [
+      "Costela assada",
+      "Queijo defumado"
+    ],
+    "specs": [],
+    "sensory": [],
+    "photos": [
+      "/media/valirian-rotulo-anao-da-montanha"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "pacto-das-sombras",
+    "name": "Pacto das Sombras",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Porter",
+    "description": "Uma cerveja escura de perfil maltado e torrado, com notas que lembram cacau e café.",
+    "profile": "Torrada",
+    "pairings": [
+      "Chocolate amargo",
+      "Carnes grelhadas"
+    ],
+    "specs": [],
+    "sensory": [],
+    "photos": [
+      "/media/valirian-rotulo-pacto-das-sombras"
+    ],
+    "artwork": true
   }
 ]
