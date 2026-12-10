@@ -1,0 +1,574 @@
+const brands = ['Brasiliano', 'Valirian', 'S2M Bebidas', 'Tavernáculo'];
+const defaultBackgrounds = {
+  Brasiliano:'/media/bg-brasiliano',
+  Valirian:'/media/bg-valirian',
+  'S2M Bebidas':'/media/bg-s2m',
+  'Tavernáculo':'/media/bg-tavernaculo'
+};
+const categories = ['Cervejas', 'Outras bebidas', 'Gastronomia', 'Acessórios de bar'];
+const statuses = {pending:'Aguardando pagamento', paid:'Pagamento confirmado', preparing:'Em preparo', completed:'Concluído', cancelled:'Cancelado'};
+const transitions = {pending:['paid','cancelled'], paid:['preparing','completed','cancelled'], preparing:['completed','cancelled']};
+const headers = {'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; img-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"};
+const json = (data, status = 200) => Response.json(data, {status, headers:{...headers,'Cache-Control':'no-store'}});
+function requireValue(condition, message, status = 400) {
+  if (!condition) throw Object.assign(new Error(message), { status });
+}
+function clean(value, limit = 200) { return typeof value === 'string' ? value.trim().slice(0,limit) : ''; }
+function cents(value, max = 99999999) {
+  requireValue(Number.isInteger(value) && value >= 0 && value <= max, 'Valor inválido.');
+  return value;
+}
+function imageURL(value) {
+  const url = clean(value, 1200);
+  requireValue(!url || /^https:\/\//i.test(url) && URL.canParse(url) || (/^\/media\/[a-z0-9-]+$/.test(url) && Object.hasOwn(images,url.slice(7))), 'Use um link de imagem HTTPS.');
+  return url;
+}
+function list(value, limit = 20, width = 150) {
+  requireValue(Array.isArray(value) && value.length <= limit,'Lista inválida.');
+  return value.map(item => clean(item,width)).filter(Boolean);
+}
+async function config(db) {
+  const [stored,delivery,contact,backgrounds] = await Promise.all(['store',...scopes].map(id=>readSetting(db,id)));
+  const savedBackgrounds=backgrounds??stored?.backgrounds??{};
+  return {
+    backgrounds:Object.fromEntries(brands.map(brand=>{
+      const image=savedBackgrounds[brand];
+      return [brand,image && !(brand==='S2M Bebidas' && image==='/media/s2m') ? image : defaultBackgrounds[brand]];
+    })),
+    delivery:delivery === undefined ? stored?.delivery??null : delivery,
+    contact:contact ?? stored?.contact ?? ''
+  };
+}
+async function products(db) {
+  const {results} = await db.prepare('SELECT id, data FROM products').all();
+  const items = new Map(catalog.map(p => [p.id,{photos:[],...p,price:null,promo:null,active:true}]));
+  for(const {id,data} of results) items.set(id,JSON.parse(data));
+  return [...items.values()];
+}
+async function readBody(request, limit = 30000) {
+  const raw = await request.text();
+  requireValue(new TextEncoder().encode(raw).length <= limit, 'Envio grande demais.', 413);
+  try { return JSON.parse(raw); } catch { requireValue(false, 'Dados inválidos.'); }
+}
+function quote(settings, method, cep = '') {
+  if (method === 'pickup') return {fee:0,name:'Retirada no Tavernáculo'};
+  requireValue(method==='delivery', 'Escolha a forma de entrega.');
+  requireValue(/^\d{8}$/.test(cep), 'Informe um CEP válido.');
+  requireValue(settings.delivery!==null && cep.startsWith(settings.delivery.prefix), 'Entrega indisponível para este CEP. Escolha a retirada.');
+  return {fee:settings.delivery.fee,name:'Entrega local',cep};
+}
+async function matchesBootstrapKey(value, env) {
+  const key = env.TAVERN_ADMIN_KEY;
+  const presented = clean(value, 201);
+  if (!key || !presented || presented.length > 200) return false;
+  const encode = str => new TextEncoder().encode(str);
+  const digest = async str => new Uint8Array(await crypto.subtle.digest('SHA-256',encode(str)));
+  const [a,b] = await Promise.all([digest(key),digest(presented)]);
+  let difference = 0;
+  for (let i=0;i<a.length;i++) difference |= a[i]^b[i];
+  return difference === 0;
+}
+const roles = ['cliente','logistica','admin'];
+const scopes = ['delivery','contact','backgrounds'];
+const accessLevels = ['none','view','edit'];
+const logisticsDefaults = {delivery:'view',contact:'none',backgrounds:'none'};
+async function readSetting(db, id) {
+  const row = await db.prepare('SELECT data FROM settings WHERE id=?').bind(id).first();
+  return row ? JSON.parse(row.data) : undefined;
+}
+async function writeSetting(db, id, value) {
+  await db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
+    .bind(id, JSON.stringify(value)).run();
+}
+const sessionCookie='__Host-tavernaculo-session';
+const passwordLoginReady=env=>Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
+function authCookie(request) {
+  return (request.headers.get('Cookie')||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(sessionCookie+'='))?.slice(sessionCookie.length+1);
+}
+function withAuthCookie(data, token='', seconds=0) {
+  const response=json(data);
+  response.headers.set('Set-Cookie',sessionCookie+'='+token+'; Path=/; Max-Age='+seconds+'; Secure; HttpOnly; SameSite=Lax');
+  return response;
+}
+async function supabaseAuth(env,path,{body,token,method=body?'POST':'GET'}={}) {
+  const response=await fetch(env.SUPABASE_URL.replace(/\/$/,'')+'/auth/v1/'+path,{
+    method,headers:{apikey:env.SUPABASE_PUBLISHABLE_KEY,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
+    body:body?JSON.stringify(body):undefined
+  });
+  return {status:response.status,data:await response.json().catch(()=>null)};
+}
+async function verifiedEmailUser(env,token) {
+  if (!token || !passwordLoginReady(env)) return null;
+  const result=await supabaseAuth(env,'user',{token});
+  const user=result.data;
+  return result.status===200 && user?.id && user?.email && user?.email_confirmed_at ? user : null;
+}
+async function emailAccount(db,user,create) {
+  const linked=await db.prepare('SELECT account_id FROM email_identities WHERE provider_id=?').bind(user.id).first();
+  if(linked) return linked.account_id;
+  const id='supabase:'+user.id;
+  if(create) await db.prepare("INSERT INTO accounts (id,email) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE lower(email)=lower(?)) AND NOT EXISTS (SELECT 1 FROM email_identities WHERE provider_id=?) ON CONFLICT(id) DO NOTHING").bind(id,user.email,user.email,user.id).run();
+  if(create) {
+    const fresh=await db.prepare('SELECT account_id FROM email_identities WHERE provider_id=?').bind(user.id).first();
+    return fresh?.account_id??id;
+  }
+  return id;
+}
+async function emailAuthAPI(request,env,path,method) {
+  requireValue(method==='POST','Método indisponível.',405);
+  const action=path.slice('/api/email-auth/'.length);
+  const data=await readBody(request);
+  if(action==='logout') return withAuthCookie({ok:true});
+  requireValue(passwordLoginReady(env),'O acesso por e-mail ainda está em preparação.',503);
+  const email=clean(data.email,254).toLowerCase();
+  requireValue(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Informe um endereço de e-mail válido.');
+  const password=typeof data.password==='string'?data.password:'';
+  const origin=new URL(request.url).origin;
+  if(action==='signup' || action==='recover') {
+    const signup=action==='signup';
+    if(signup) requireValue(password.length>=10&&password.length<=128,'Use uma senha de 10 a 128 caracteres.');
+    const target='?redirect_to='+encodeURIComponent(origin+'/minha-conta');
+    const result=await supabaseAuth(env,(signup?'signup':'recover')+target,{body:signup?{email,password}:{email}});
+    requireValue(result.status!==429,'Aguarde antes de solicitar outro e-mail.',429);
+    requireValue(result.status<500,'O envio de e-mail está temporariamente indisponível.',503);
+    return json({ok:true});
+  }
+  if(action==='reset') {
+    requireValue(password.length>=10&&password.length<=128,'Use uma senha de 10 a 128 caracteres.');
+    requireValue(/^\d{6,10}$/.test(data.code),'Informe o código recebido.');
+    const result=await supabaseAuth(env,'verify',{body:{email,token:data.code,type:'recovery'}});
+    requireValue(result.status===200&&result.data?.access_token,'O código é inválido ou expirou.',400);
+    const updated=await supabaseAuth(env,'user',{method:'PUT',token:result.data.access_token,body:{password}});
+    requireValue(updated.status===200,'Não foi possível salvar a senha. Solicite outro código.',400);
+    return withAuthCookie({ok:true});
+  }
+  requireValue(action==='login' || action==='link','Página não encontrada.',404);
+  requireValue(password.length>0&&password.length<=128,'Informe sua senha.');
+  const result=await supabaseAuth(env,'token?grant_type=password',{body:{email,password}});
+  requireValue(result.status!==429,'Aguarde antes de tentar entrar novamente.',429);
+  const token=result.data?.access_token;
+  const verified=result.status===200 && token ? await verifiedEmailUser(env,token) : null;
+  requireValue(verified,'E-mail ou senha inválidos. Confirme seu e-mail antes de entrar.',401);
+  if(action==='link') {
+    const chatId=clean(request.headers.get('oai-authenticated-user-id'),250);
+    requireValue(chatId,'Entre com ChatGPT para vincular o acesso.',401);
+    const user=await account(request,env,true);
+    requireValue(user?.id===chatId,'Abra sua conta do ChatGPT antes de vincular o acesso.',401);
+    const result=await env.DB.prepare("INSERT INTO email_identities (provider_id,account_id) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id=?) ON CONFLICT DO NOTHING")
+      .bind(verified.id,chatId,'supabase:'+verified.id).run();
+    const linked=await env.DB.prepare('SELECT account_id FROM email_identities WHERE provider_id=?').bind(verified.id).first();
+    requireValue(result.meta.changes===1 || linked?.account_id===chatId,'Este acesso já pertence a outro cadastro ou sua conta já possui um e-mail vinculado.',409);
+    return json({ok:true});
+  }
+  const id=await emailAccount(env.DB,verified,true);
+  const row=await env.DB.prepare('SELECT id FROM accounts WHERE id=?').bind(id).first();
+  requireValue(row,'Já existe um cadastro com esse e-mail. Entre com ChatGPT e vincule em Minha conta.',409);
+  return withAuthCookie({ok:true},token,Math.min(3600,Math.max(1,Number(result.data.expires_in)||3600)));
+}
+async function account(request, env, create = false) {
+  const db=env.DB;
+  const id = clean(request.headers.get('oai-authenticated-user-id'), 250);
+  const email = clean(request.headers.get('oai-authenticated-user-email'), 300);
+  if (!id || !email) {
+    const verified=await verifiedEmailUser(env,authCookie(request));
+    if(!verified) return null;
+    const storeId=await emailAccount(db,verified,false);
+    const user=await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(storeId).first();
+    return user?{...user,profile:JSON.parse(user.profile),login:'email'}:null;
+  }
+  let user = await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(id).first();
+  if (!user && create) {
+    let name = request.headers.get('oai-authenticated-user-full-name') || '';
+    if (request.headers.get('oai-authenticated-user-full-name-encoding') === 'percent-encoded-utf-8') {
+      try { name = decodeURIComponent(name); } catch { name = ''; }
+    }
+    await db.prepare('INSERT INTO accounts (id,email,profile) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING')
+      .bind(id,email,JSON.stringify({name:clean(name,120)})).run();
+    user = await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(id).first();
+  }
+  if (!user) return null;
+  if (user.email !== email) await db.prepare('UPDATE accounts SET email=? WHERE id=?').bind(email,id).run();
+  return {...user,email,profile:JSON.parse(user.profile),login:'chatgpt'};
+}
+function orderView(row) {
+  return {...JSON.parse(row.data),id:row.id,status:row.status,createdAt:row.created_at};
+}
+async function accountAPI(request, env, path, method) {
+  const db = env.DB;
+  const user = await account(request,env,true);
+  if (!user && path === '/api/account' && method === 'GET') return json({user:null,emailLogin:passwordLoginReady(env)});
+  requireValue(user,'Entre na sua conta para continuar.',401);
+  if (path === '/api/account' && method === 'GET') {
+    if (new URL(request.url).searchParams.get('summary')==='1') return json({user:{profile:user.profile}});
+    const {results} = await db.prepare('SELECT id,data,status,created_at FROM orders WHERE account_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id).all();
+    const firstAdmin = !await db.prepare("SELECT id FROM accounts WHERE role='admin' LIMIT 1").first();
+    const linked=user.login==='chatgpt' && passwordLoginReady(env) && Boolean(await db.prepare('SELECT provider_id FROM email_identities WHERE account_id=?').bind(user.id).first());
+    return json({emailLogin:passwordLoginReady(env),linked,user:{email:user.email,role:user.role,profile:user.profile,login:user.login},orders:results.map(orderView),statuses,firstAdmin:firstAdmin && Boolean(env.TAVERN_ADMIN_KEY)});
+  }
+  requireValue(method === 'PUT','Método indisponível.',405);
+  const value = await readBody(request);
+  if (path === '/api/account/profile') {
+    const profile = {
+      name:clean(value.name,120),
+      phone:clean(value.phone,30).replace(/\D/g,''),
+      cep:clean(value.cep,20).replace(/\D/g,''),
+      address:clean(value.address,400)
+    };
+    requireValue(profile.name.length>=2,'Informe seu nome.');
+    requireValue(!profile.phone || /^\d{10,13}$/.test(profile.phone),'Informe um telefone com DDD.');
+    requireValue(!profile.cep || /^\d{8}$/.test(profile.cep),'Informe um CEP válido.');
+    await db.prepare('UPDATE accounts SET profile=? WHERE id=?').bind(JSON.stringify(profile),user.id).run();
+    return json({ok:true,profile});
+  }
+  if (path === '/api/account/bootstrap') {
+    requireValue(await matchesBootstrapKey(value.key,env),'Chave inicial inválida.',403);
+    const changed = await db.prepare("UPDATE accounts SET role='admin' WHERE id=? AND NOT EXISTS (SELECT 1 FROM accounts WHERE role='admin')").bind(user.id).run();
+    requireValue(changed.meta.changes===1,'A administração inicial já foi ativada.',409);
+    return json({ok:true});
+  }
+  return json({error:'Página não encontrada.'},404);
+}
+function couponCode(value) {
+  const code = clean(value,100).toUpperCase();
+  requireValue(/^[A-Z0-9][A-Z0-9_-]{1,29}$/.test(code),'Use de 2 a 30 letras, números, hífens ou sublinhados no cupom.');
+  return code;
+}
+async function orderItems(db, requested) {
+  requireValue(Array.isArray(requested) && requested.length>0 && requested.length<=30,'Revise os itens da sacola.');
+  const current = new Map((await products(db)).map(p=>[p.id,p]));
+  const seen = new Set();
+  return requested.map(entry=>{
+    const {id,quantity}=entry??{};
+    const item = current.get(id);
+    requireValue(item?.active && item.price!==null && Number.isInteger(quantity) && quantity>=1 && quantity<=30 && !seen.has(id),'Um item da sacola está indisponível ou tem quantidade inválida.');
+    seen.add(id);
+    return {id,name:item.name,quantity,price:item.promo??item.price};
+  });
+}
+const subtotalOf = items => items.reduce((sum,item)=>sum+item.price*item.quantity,0);
+async function discountFor(db, value, subtotal) {
+  if (!clean(value)) return null;
+  const code = couponCode(value);
+  const coupon = await db.prepare('SELECT kind,amount FROM coupons WHERE code=? AND active=1').bind(code).first();
+  requireValue(coupon,'Cupom inválido ou inativo.');
+  const calculated = coupon.kind === 'fixed' ? coupon.amount : Math.round(subtotal*coupon.amount/10000);
+  return {code,amount:Math.min(subtotal,calculated)};
+}
+const catalogFormat = 'tavernaculo-catalog';
+const backupTables = ['products','settings','orders','accounts','coupons','email_identities'];
+const importLimit = 750000;
+
+function downloadJSON(kind, data) {
+  const now = new Date();
+  const response = json({format:'tavernaculo-'+kind,version:1,exportedAt:now.toISOString(),...data});
+  response.headers.set('Content-Disposition','attachment; filename="tavernaculo-'+kind+'-'+now.toISOString().slice(0,10)+'.json"');
+  return response;
+}
+async function databaseBackup(db) {
+  const snapshots = await db.batch(backupTables.map(table=>db.prepare('SELECT * FROM '+table)));
+  return downloadJSON('backup',{tables:Object.fromEntries(backupTables.map((table,index)=>[table,snapshots[index].results])),baseCatalog:catalog});
+}
+function productRecord(id, value, existing) {
+  const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true};
+  requireValue(product.name && product.description && brands.includes(product.brand) && categories.includes(product.category),'Preencha nome, marca, categoria e descrição.');
+  requireValue(product.promo===null || product.price!==null && product.promo<product.price,'O preço promocional precisa ser menor que o preço normal.');
+  return product;
+}
+function productKey(brand,name) {
+  return JSON.stringify([brand,name.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').trim()]);
+}
+function importProduct(entry, current, id) {
+  const value={photos:[],pairings:[],price:null,promo:null,active:true,...current,...entry};
+  for (const name of ['active','artwork']) {
+    requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
+  }
+  const product=productRecord(id,value,current);
+  if (value.sensory!==undefined) product.sensory=list(value.sensory);
+  if (value.specs!==undefined) {
+    requireValue(Array.isArray(value.specs) && value.specs.length<=20,'Ficha técnica inválida.');
+    product.specs=value.specs.map(spec=>{
+      const label=clean(spec?.label,40);
+      const val=clean(spec?.val,100);
+      requireValue(label && val,'Cada dado técnico precisa de nome e valor.');
+      return {label,val};
+    });
+  }
+  return product;
+}
+async function importCatalog(request, db) {
+  const {file, confirmation}=(await readBody(request,importLimit))??{};
+  requireValue(file?.format===catalogFormat && file.version===1 && Array.isArray(file.products) && file.products.length>0 && file.products.length<=500,'Use um catálogo JSON exportado pelo Tavernáculo, com até 500 produtos por arquivo.');
+  const current=await products(db);
+  const byId=new Map(current.map(p=>[p.id,p]));
+  const byName=new Map();
+  for (const product of current) {
+    const key=productKey(product.brand,product.name);
+    if (!byName.has(key)) byName.set(key,[]);
+    byName.get(key).push(product);
+  }
+  const plan=[];
+  const ids=new Set();
+  const names=new Set();
+  for (const [index,entry] of file.products.entries()) {
+    try {
+      requireValue(entry && typeof entry==='object' && !Array.isArray(entry),'Produto inválido.');
+      const incomingId=entry.id??'';
+      requireValue(typeof incomingId==='string' && (!incomingId || /^[A-Za-z0-9_-]{1,60}$/.test(incomingId)),'Identificador inválido.');
+      const match=byId.get(incomingId);
+      const name=clean(entry.name??match?.name,100);
+      const brand=entry.brand??match?.brand;
+      const key=productKey(brand,name);
+      const named=byName.get(key)??[];
+      requireValue(match?!named.some(p=>p.id!==match.id):named.length<=1,'Há mais de um registro possível para esta marca e nome. Confira o identificador.');
+      const existing=match??named[0];
+      const id=existing?.id||incomingId;
+      requireValue(!names.has(key) && (!id||!ids.has(id)),'Produto repetido no arquivo.');
+      names.add(key);
+      if(id) ids.add(id);
+      const product=importProduct(entry,existing,id);
+      const action=!existing?'create':Object.keys(product).every(field=>JSON.stringify(product[field])===JSON.stringify(field==='artwork'?existing.artwork===true:existing[field]))?'same':'update';
+      plan.push({product,existing,action});
+    } catch(error) {
+      if(error.status) requireValue(false,'Item '+(index+1)+': '+error.message,error.status);
+      throw error;
+    }
+  }
+  const tally={create:0,update:0,same:0};
+  for(const item of plan) tally[item.action]++;
+  const bytes=new TextEncoder().encode(JSON.stringify(plan));
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  const token=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const preview=plan.map(({product,action})=>({name:product.name,brand:product.brand,action}));
+  if(!confirmation) return json({tally,preview,confirmation:token});
+  requireValue(confirmation===token,'O catálogo mudou desde a análise. Revise o arquivo novamente.',409);
+  const changes=plan.filter(item=>item.action!=='same').map(({product})=>({...product,id:product.id||crypto.randomUUID()}));
+  if(changes.length) {
+    await db.prepare("INSERT INTO products (id,data) SELECT json_extract(value,'$.id'), value FROM json_each(?) WHERE 1 ON CONFLICT(id) DO UPDATE SET data=excluded.data")
+      .bind(JSON.stringify(changes)).run();
+  }
+  return json({ok:true,tally});
+}
+async function admin(request, env, path, method) {
+  const db = env.DB;
+  const user = await account(request,env);
+  requireValue(user,'Entre na sua conta para abrir a administração.',401);
+  requireValue(user.role !== 'cliente','Sua conta não tem acesso à administração.',403);
+  const isAdmin = user.role === 'admin';
+  const logistics = {...logisticsDefaults,...await readSetting(db,'logistics_access')};
+  const permissions = isAdmin ? Object.fromEntries(scopes.map(scope=>[scope,'edit'])) : logistics;
+  const allowedTransitions = isAdmin ? transitions : {paid:['preparing','completed'],preparing:['completed']};
+  if (path === '/api/admin/backup' || path === '/api/admin/catalog-file') {
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    if(method==='GET') {
+      if(path==='/api/admin/backup') return databaseBackup(db);
+      return downloadJSON('catalog',{products:await products(db)});
+    }
+    if(method==='PUT' && path==='/api/admin/catalog-file') return importCatalog(request,db);
+    return json({error:'Método indisponível.'},405);
+  }
+  if (path === '/api/admin' && method === 'GET') {
+    const {results} = await db.prepare('SELECT id,status,created_at,data FROM orders ORDER BY created_at DESC LIMIT 300').all();
+    const allSettings = await config(db);
+    const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
+    const data = {role:user.role,settings,permissions,orders:results.map(orderView),statuses,transitions:allowedTransitions};
+    if (isAdmin) {
+      const [items,users,coupons] = await Promise.all([
+        products(db),
+        db.prepare("SELECT id,email,role,json_extract(profile,'$.name') AS name FROM accounts ORDER BY email").all(),
+        db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all()
+      ]);
+      Object.assign(data,{products:items,users:users.results,coupons:coupons.results,logistics});
+    }
+    return json(data);
+  }
+  requireValue(method==='PUT','Método indisponível.',405);
+  const value=await readBody(request);
+  if (path === '/api/admin/settings') {
+    const scope = value.scope;
+    requireValue(scopes.includes(scope) && permissions[scope]==='edit','Seu grupo não pode editar esta configuração.',403);
+    if (scope === 'backgrounds') {
+      const backgrounds=Object.fromEntries(brands.map(brand=>[brand,imageURL(value.backgrounds?.[brand])]));
+      await writeSetting(db,scope,backgrounds);
+    }
+    if (scope === 'delivery') {
+      const prefix=clean(value.prefix,8);
+      requireValue(!prefix||/^\d{3,8}$/.test(prefix),'Informe um prefixo de CEP de 3 a 8 dígitos.');
+      await writeSetting(db,scope,prefix?{prefix,fee:cents(value.fee)}:null);
+    }
+    if (scope === 'contact') {
+      const contact=clean(value.contact,40).replace(/\D/g,'');
+      requireValue(!contact || /^55\d{10,11}$/.test(contact),'Use o WhatsApp com 55, DDD e número.');
+      await writeSetting(db,scope,contact);
+    }
+    return json({ok:true});
+  }
+  if (path !== '/api/admin/order') requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+  if (path === '/api/admin/permissions') {
+    requireValue(scopes.every(scope=>accessLevels.includes(value[scope])),'Permissões inválidas.');
+    await writeSetting(db,'logistics_access',Object.fromEntries(scopes.map(scope=>[scope,value[scope]])));
+    return json({ok:true});
+  }
+  if (path === '/api/admin/user') {
+    requireValue(roles.includes(value.role),'Grupo inválido.');
+    const result=await db.prepare("UPDATE accounts SET role=? WHERE id=? AND (role!='admin' OR ?='admin' OR EXISTS (SELECT 1 FROM accounts AS other WHERE other.role='admin' AND other.id!=?))")
+      .bind(value.role,clean(value.id,250),value.role,clean(value.id,250)).run();
+    requireValue(result.meta.changes===1,'Não foi possível alterar o acesso. Mantenha pelo menos um administrador.',409);
+    return json({ok:true});
+  }
+  if (path === '/api/admin/coupon') {
+    const code=couponCode(value.code);
+    requireValue(['fixed','percent'].includes(value.kind),'Tipo de desconto inválido.');
+    const amount=cents(value.amount,value.kind==='percent'?10000:99999999);
+    requireValue(amount>0,'Informe um desconto maior que zero.');
+    const active=value.active===true?1:0;
+    if (value.create===true) {
+      const result=await db.prepare('INSERT INTO coupons (code,kind,amount,active) VALUES (?,?,?,?) ON CONFLICT(code) DO NOTHING').bind(code,value.kind,amount,active).run();
+      requireValue(result.meta.changes===1,'Este código de cupom já existe.',409);
+    } else {
+      const result=await db.prepare('UPDATE coupons SET kind=?,amount=?,active=? WHERE code=?').bind(value.kind,amount,active,code).run();
+      requireValue(result.meta.changes===1,'Cupom não encontrado.',404);
+    }
+    return json({ok:true});
+  }
+  if(path==='/api/admin/product') {
+    const id=clean(value.id,60)||crypto.randomUUID();
+    const existing=(await products(db)).find(p=>p.id===id);
+    const product=productRecord(id,value,existing);
+    await db.prepare('INSERT INTO products VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(id,JSON.stringify(product)).run();
+    return json({ok:true});
+  }
+  if(path==='/api/admin/order'){
+    const id=clean(value.id,60);
+    const order=await db.prepare('SELECT status FROM orders WHERE id=?').bind(id).first();
+    requireValue(order,'Pedido não encontrado.',404);
+    requireValue(allowedTransitions[order.status]?.includes(value.status),'Seu grupo não pode fazer esta mudança de status.',403);
+    const result=await db.prepare('UPDATE orders SET status=? WHERE id=? AND status=?').bind(value.status,id,order.status).run();
+    requireValue(result.meta.changes===1,'O pedido mudou. Atualize o painel.',409);
+    return json({ok:true});
+  }
+  return json({error:'Página não encontrada.'},404);
+}
+async function api(request, env, path) {
+  const db=env.DB;
+  const method=request.method;
+  if(method!=='GET') {
+    requireValue(request.headers.get('Origin')===new URL(request.url).origin, 'Origem inválida.',403);
+    requireValue(request.headers.get('Content-Type')?.startsWith('application/json'),'Envie dados em JSON.',415);
+  }
+  if(path.startsWith('/api/email-auth/')) return emailAuthAPI(request,env,path,method);
+  if(path.startsWith('/api/admin')) return admin(request,env,path,method);
+  if(path.startsWith('/api/account')) return accountAPI(request,env,path,method);
+  if(path==='/api/coupon' && method==='POST') {
+    const value=await readBody(request);
+    const subtotal=subtotalOf(await orderItems(db,value.items));
+    const discount=await discountFor(db,value.code,subtotal);
+    requireValue(discount,'Informe o código do cupom.');
+    return json({discount,subtotal});
+  }
+  const settings=await config(db);
+  if(path==='/api/catalog' && method==='GET') return json({products:(await products(db)).filter(p=>p.active),backgrounds:settings.backgrounds,delivery:settings.delivery!==null});
+  if(path==='/api/quote' && method==='POST') {
+    const value=await readBody(request);
+    return json(quote(settings,value.method,clean(value.cep,20).replace(/\D/g,'')));
+  }
+  if(path==='/api/order' && method==='POST') {
+    const value=await readBody(request);
+    const id=clean(value.id,36);
+    requireValue(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(id),'Identificador inválido.');
+    const customer=await account(request,env,true);
+    const owner=customer?.id??null;
+    const saved=await db.prepare('SELECT data,account_id FROM orders WHERE id=?').bind(id).first();
+    if(saved){
+      requireValue(saved.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
+      const data=JSON.parse(saved.data);
+      return json({id,contact:settings.contact,total:data.total,discount:data.discount});
+    }
+    const name=clean(value.name,120);
+    const phone=clean(value.phone,30).replace(/\D/g,'');
+    requireValue(name.length>=2 && /^\d{10,13}$/.test(phone),'Informe o nome e um telefone com DDD.');
+    requireValue(value.adult===true,'Confirme que você tem 18 anos ou mais.');
+    const freight=quote(settings,value.method,clean(value.cep,20).replace(/\D/g,''));
+    const address=value.method==='delivery'?clean(value.address,400):'';
+    requireValue(value.method!=='delivery'||address.length>=8,'Informe o endereço de entrega.');
+    const items=await orderItems(db,value.items);
+    const subtotal=subtotalOf(items);
+    const discount=await discountFor(db,value.coupon,subtotal);
+    requireValue(!discount || value.couponAmount===discount.amount,'O desconto mudou. Aplique o cupom novamente.',409);
+    const total=subtotal+freight.fee-(discount?.amount??0);
+    const data={name,phone,address,items,freight,subtotal,discount,total};
+    await db.prepare('INSERT INTO orders (id,data,account_id) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING').bind(id,JSON.stringify(data),owner).run();
+    const persisted=await db.prepare('SELECT data,account_id FROM orders WHERE id=?').bind(id).first();
+    requireValue(persisted.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
+    const confirmed=JSON.parse(persisted.data);
+    return json({id,contact:settings.contact,total:confirmed.total,discount:confirmed.discount},201);
+  }
+  return json({error:'Página não encontrada.'},404);
+}
+const ageCookie = '__Host-tavernaculo-age';
+const ageResponseHeaders = {...headers,'Cache-Control':'private, no-store','Vary':'Cookie'};
+function ageDecision(request) {
+  return (request.headers.get('Cookie') || '').split(';').map(cookie=>cookie.trim())
+    .find(cookie=>cookie.startsWith(ageCookie+'='))?.slice(ageCookie.length+1);
+}
+function ageDestination(value, url) {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return '/';
+  const destination = new URL(value,url);
+  if (destination.origin!==url.origin || destination.pathname.startsWith('//') || destination.pathname==='/idade' || destination.pathname.startsWith('/api/')) return '/';
+  return destination.pathname+destination.search+destination.hash;
+}
+function htmlAttribute(value) {
+  return value.replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+}
+function agePage(request, url) {
+  const denied = ageDecision(request)==='underage';
+  const rawTarget = url.pathname==='/idade' ? url.searchParams.get('voltar') : url.pathname+url.search;
+  const target = htmlAttribute(ageDestination(rawTarget,url));
+  const message = denied
+    ? '<h1>Acesso restrito</h1><p>Este site é destinado a pessoas com 18 anos ou mais.</p><button name="choice" value="reset">Corrigir minha resposta</button>'
+    : '<h1>Você tem 18 anos ou mais?</h1><p>Confirme sua idade para acessar o Tavernáculo.</p><div class="age-actions"><button class="primary" name="choice" value="adult">Sim, tenho 18 anos ou mais</button><button name="choice" value="underage">Não, tenho menos de 18 anos</button></div>';
+  return new Response(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Confirmação de idade | Tavernáculo</title><link rel="icon" href="/media/logo"><link rel="stylesheet" href="/style.css"></head>
+<body class="age-screen"><main class="age-panel"><img src="/media/logo" alt="Tavernáculo" width="112" height="112"><form method="post" action="/idade"><input type="hidden" name="returnTo" value="${target}">${message}</form></main></body></html>`,
+    {headers:{...ageResponseHeaders,'Content-Type':'text/html; charset=utf-8'}});
+}
+async function setAgeDecision(request, url) {
+  requireValue(request.headers.get('Origin')===url.origin,'Origem inválida.',403);
+  requireValue(request.headers.get('Content-Type')?.startsWith('application/x-www-form-urlencoded'),'Formulário inválido.',415);
+  const raw=await request.text();
+  requireValue(raw.length<=5000,'Formulário inválido.',413);
+  const form=new URLSearchParams(raw);
+  const choice=form.get('choice');
+  requireValue(['adult','underage','reset'].includes(choice),'Escolha inválida.');
+  const target=ageDestination(form.get('returnTo'),url);
+  const maxAge=choice==='reset'?0:2592000;
+  return new Response(null,{status:303,headers:{...ageResponseHeaders,Location:target,'Set-Cookie':ageCookie+'='+(choice==='reset'?'':choice)+'; Max-Age='+maxAge+'; Path=/; Secure; HttpOnly; SameSite=Lax'}});
+}
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url);
+    const path=url.pathname;
+    try {
+      if(path==='/idade' && request.method==='POST') return await setAgeDecision(request,url);
+      const adult=ageDecision(request)==='adult';
+      if(path.startsWith('/api/')) {
+        if(!adult) return json({error:'Confirme sua idade para acessar o Tavernáculo.'},403);
+        return await api(request,env,path);
+      }
+      if(path.startsWith('/media/') && (adult || path==='/media/logo')) {
+        const image=images[path.slice(7)];
+        if(typeof image==='string') return new Response(Uint8Array.from(atob(image),c=>c.charCodeAt(0)),{headers:{...headers,'Content-Type':'image/webp','Cache-Control':'public, max-age=3600'}});
+      }
+      const files={'/style.css':['style.css','text/css'],'/app.js':['app.js','text/javascript']};
+      const asset=files[path];
+      if(asset) return new Response(web[asset[0]],{headers:{...headers,'Content-Type':asset[1]+'; charset=utf-8'}});
+      if(path.startsWith('/media/')) return new Response(null,{status:404,headers:ageResponseHeaders});
+      if(!adult) return agePage(request,url);
+      if(path==='/idade') return new Response(null,{status:303,headers:{...ageResponseHeaders,Location:ageDestination(url.searchParams.get('voltar'),url)}});
+      return new Response(web['index.html'],{headers:{...ageResponseHeaders,'Content-Type':'text/html; charset=utf-8'}});
+    } catch(error) {
+      if(error.status) return json({error:error.message},error.status);
+      console.error('Store request failed',path,error.message);
+      return json({error:'Não foi possível concluir. Tente novamente.'},500);
+    }
+  }
+};

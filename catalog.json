@@ -1,0 +1,505 @@
+[
+  {
+    "id": "sussuarana",
+    "name": "Sussuarana",
+    "brand": "Brasiliano",
+    "category": "Cervejas",
+    "style": "Brazilian (2x Pale) Lager · International Pale Lager",
+    "description": "Uma homenagem ao clima tropical. Leve, corpo suave e espuma cremosa. Utiliza lúpulo Saaz brasileiro para um aroma floral e especiado sutil. O toque de Melanoidina garante retenção de espuma e um corpo mais redondo. Refrescância pura.",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Frutos do mar",
+      "Saladas e peixes grelhados",
+      "Queijos frescos",
+      "Comida japonesa",
+      "Bolinho de Camarão com Catupiry",
+      "Bolinho de Arroz de Pato",
+      "Bolinho de Queijo Minas com Goiabada",
+      "Mandioca frita com aioli",
+      "Vinagrete de manga"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,45%"
+      },
+      {
+        "label": "IBU",
+        "val": "18,8"
+      }
+    ],
+    "sensory": [
+      "Suave/Refrescante",
+      "Suave",
+      "Cremosa (Melanoidina)",
+      "Altíssima"
+    ],
+    "photos": [
+      "/media/sussuarana-1"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "capibeer",
+    "name": "Capibeer",
+    "brand": "Brasiliano",
+    "category": "Cervejas",
+    "style": "Sour Autoral · Manipueira · Fermentação Mista",
+    "description": "Sour de fermentação mista com notas cítricas, herbais e terrosas. Uma cerveja de acidez alta e amargor discreto.",
+    "profile": "Ácida e frutada",
+    "pairings": [
+      "Carnes de sol e carne de bode",
+      "Queijos artesanais curados",
+      "Moqueca e pratos apimentados",
+      "Frutos do mar defumados",
+      "Bolinho de Carne de Sol com Queijo Coalho",
+      "Bolinho de Feijoada",
+      "Bolinho de Mandioca com Carne Seca",
+      "Pé de moleque",
+      "Doce de leite com castanha"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,7%"
+      },
+      {
+        "label": "IBU",
+        "val": "9,6"
+      }
+    ],
+    "sensory": [
+      "Muito Baixo",
+      "Alta (Sour)",
+      "Excepcional",
+      "Alta"
+    ]
+  },
+  {
+    "id": "maracutaya",
+    "name": "Maracutaya",
+    "brand": "Brasiliano",
+    "category": "Cervejas",
+    "style": "Fruit Beer · Maracujá & Pitaya Vermelha",
+    "description": "Uma explosão tropical. Cerveja com maracujá e pitaya vermelha. A base de trigo e aveia dá corpo cremoso, enquanto os lúpulos Alora e Citra adicionam notas de pêssego, melão e frutas cítricas. O resultado é uma cerveja refrescante, levemente ácida e muito aromática.",
+    "profile": "Ácida e frutada",
+    "pairings": [
+      "Salada de frutas",
+      "Ceviche",
+      "Sobremesas cítricas",
+      "Frango grelhado",
+      "Bolinho de Maracujá com Calda de Chocolate Branco",
+      "Bolinho de Frango com Requeijão e Pitaya",
+      "Bolinho de Tapioca com Coco",
+      "Tábua de frutas vermelhas",
+      "Iogurte natural com mel"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "5,43%"
+      },
+      {
+        "label": "IBU",
+        "val": "16,8"
+      }
+    ],
+    "sensory": [
+      "Suave",
+      "Cremoso (Aveia)",
+      "Maracujá · Pitaya · Cítrico",
+      "Alta"
+    ],
+    "photos": [
+      "/media/maracutaya-1"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "joaodebarro",
+    "name": "João-de-Barro",
+    "brand": "Brasiliano",
+    "category": "Cervejas",
+    "style": "Kentucky Common · Estilo Histórico Americano",
+    "description": "Um construtor rústico. Estilo histórico americano adaptado com milho em flocos na composição, trazendo leveza e cremosidade. O blend de maltes Pale Ale, Vienna, Crystal e Melanoidina gera notas de pão, caramelo e frutas secas. Amargor firme e final seco.",
+    "profile": "Maltada e caramelada",
+    "pairings": [
+      "Carnes de porco e feijoada",
+      "Costela assada",
+      "Queijos semi-curados",
+      "Linguiças e embutidos",
+      "Bolinho de Costela com Barbecue",
+      "Bolinho de Milho com Cream Cheese",
+      "Bolinho de Calabresa Acebolada",
+      "Torresmo de barriga",
+      "Farofa de bacon com ovos"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,51%"
+      },
+      {
+        "label": "IBU",
+        "val": "24"
+      }
+    ],
+    "sensory": [
+      "Médio",
+      "Médio (Milho)",
+      "Pão · Caramelo",
+      "Alta"
+    ]
+  },
+  {
+    "id": "juramento",
+    "name": "Juramento do Aventureiro",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "American Amber Ale",
+    "description": "Uma cerveja de corpo médio-alto, onde o malte caramelado e o amargor firme se encontram. Apresenta notas de caramelo, torrado suave e frutas escuras. O final é seco com um amargor duradouro que limpa o paladar.",
+    "profile": "Maltada e caramelada",
+    "pairings": [
+      "Carnes grelhadas (contra-filé)",
+      "Hambúrgueres artesanais",
+      "Queijos curados (Gouda, Cheddar)",
+      "Tortas salgadas",
+      "Bolinho de Costela Defumada com Cheddar",
+      "Bolinho de Bacalhau com Azeite de Pimenta",
+      "Bolinho de Arroz com Carne Seca",
+      "Onion Rings crocantes",
+      "Mandioca Frita com farofa de bacon"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "6,35%"
+      },
+      {
+        "label": "IBU",
+        "val": "34,1"
+      }
+    ],
+    "sensory": [
+      "Intenso",
+      "Médio-Alto",
+      "Pronunciado",
+      "Moderada"
+    ]
+  },
+  {
+    "id": "guarda",
+    "name": "Guarda Real",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Best Bitter · Special Bitter",
+    "description": "O clássico inglês. Aroma de biscoito e caramelo leve. Corpo médio-baixo, com carbonatação moderada. O amargor é refrescante e agridoce, perfeito para dias quentes. Final seco e fácil de beber (Session).",
+    "profile": "Maltada e caramelada",
+    "pairings": [
+      "Fish and Chips",
+      "Tortas inglesas (Shepherd's Pie)",
+      "Salsichão",
+      "Queijos de coalho e nozes",
+      "Bolinho de Carne com Cerveja (Stroganoff)",
+      "Bolinho de Queijo Coalho com Geleia de Pimenta",
+      "Bolinho de Legumes Grelhados",
+      "Batatas rústicas com alecrim",
+      "Chips de inhame"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,1%"
+      },
+      {
+        "label": "IBU",
+        "val": "28,9"
+      }
+    ],
+    "sensory": [
+      "Médio",
+      "Médio-Baixo",
+      "Biscoito",
+      "Alta (Session)"
+    ]
+  },
+  {
+    "id": "druida",
+    "name": "Sangue de Druida V2",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Irish Red Ale",
+    "description": "Um brinde à Irlanda. Visual avermelhado intenso. Aroma de caramelo suave, toffee e um leve toque de biscoito. Corpo leve, muito refrescante. O amargor é baixo e suave, com final levemente adocicado.",
+    "profile": "Maltada e caramelada",
+    "pairings": [
+      "Cordeiro assado",
+      "Carnes de panela",
+      "Queijos de casca lavada (Epoisses)",
+      "Torta de maçã",
+      "Bolinho de Cordeiro com Hortelã",
+      "Bolinho de Batata com Carne Seca",
+      "Bolinho de Chocolate com Laranja",
+      "Cebola crispy",
+      "Salada de batata com ervas"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,18%"
+      },
+      {
+        "label": "IBU",
+        "val": "24,8"
+      }
+    ],
+    "sensory": [
+      "Suave",
+      "Leve",
+      "Toffee/Caramelo",
+      "Muito Alta"
+    ],
+    "photos": [
+      "/media/druida-1",
+      "/media/druida-2",
+      "/media/druida-3"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "orvalho",
+    "name": "Orvalho de Valiran",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Witbier · Belgian Wheat",
+    "description": "Refrescância em estado líquido. Cerveja de trigo belga condimentada. Apresenta notas de laranja sangue, anis estrelado, coentro e leve toque picante de pimenta rosa. Corpo leve, cremoso e final seco.",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Frutos do mar",
+      "Ceviche",
+      "Saladas com frutas cítricas",
+      "Queijos de cabra frescos",
+      "Bolinho de Camarão com Laranja",
+      "Bolinho de Queijo de Cabra com Mel",
+      "Bolinho de Arroz Doce com Canela",
+      "Ceviche de tilápia",
+      "Salada de laranja com hortelã"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,91%"
+      },
+      {
+        "label": "IBU",
+        "val": "12,5"
+      }
+    ],
+    "sensory": [
+      "Muito Baixo",
+      "Leve/Cremoso",
+      "Laranja · Anis · Coentro",
+      "Muito Alta"
+    ],
+    "photos": [
+      "/media/orvalho-1"
+    ],
+    "artwork": true
+  },
+  {
+    "id": "tempestade",
+    "name": "Tempestade de Trigo",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Weissbier · German Wheat",
+    "description": "A clássica alemã. Aroma inconfundível de cravo, banana frutado e leve toque de baunilha. Corpo leve a médio, com cremosidade característica do trigo e da aveia. Final seco e altamente refrescante.",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Frutos do mar",
+      "Saladas",
+      "Aves assadas",
+      "Queijos frescos e sobremesas com frutas",
+      "Bolinho de Banana com Canela",
+      "Bolinho de Frango com Catupiry",
+      "Bolinho de Bacalhau com Azeitonas",
+      "Iogurte natural com mel",
+      "Frutas vermelhas"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "4,53%"
+      },
+      {
+        "label": "IBU",
+        "val": "11,4"
+      }
+    ],
+    "sensory": [
+      "Imperceptível",
+      "Leve-Médio",
+      "Banana · Cravo · Baunilha",
+      "Excepcional"
+    ]
+  },
+  {
+    "id": "nefertari",
+    "name": "Nefertari",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Saison · Farmhouse Ale",
+    "description": "Complexidade e rusticidade. Cerveja de alta fermentação com levedura belga (Saison). Notas de abacaxi, frutas amarelas, pimenta e cravo. Corpo leve, alta drinkability e um final extremamente seco e picante.",
+    "profile": "Especiada",
+    "pairings": [
+      "Cozinha mediterrânea",
+      "Carnes de caça",
+      "Queijos de mofo branco (Brie)",
+      "Curry leve",
+      "Bolinho de Abacaxi com Gengibre",
+      "Bolinho de Frango com Curry",
+      "Bolinho de Queijo Brie com Geleia de Pimenta",
+      "Salada de grão de bico com especiarias",
+      "Chutney de manga"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "5,95%"
+      },
+      {
+        "label": "IBU",
+        "val": "26,4"
+      }
+    ],
+    "sensory": [
+      "Médio-Alto",
+      "Leve",
+      "Alta",
+      "Alta"
+    ]
+  },
+  {
+    "id": "elixir",
+    "name": "Elixir da Dríade",
+    "brand": "Valirian",
+    "category": "Cervejas",
+    "style": "Session Juice IPA · NEIPA",
+    "description": "Suculência com baixo álcool. Aroma explosivo de frutas tropicais (laranja, maracujá, tangerina) e floral. Corpo leve, mas com sensação cremosa da aveia. Amargor muito baixo e redondo, quase inexistente. Perfeita para rodadas.",
+    "profile": "Lupulada",
+    "pairings": [
+      "Comida asiática (temperos leves)",
+      "Saladas de frutas",
+      "Hambúrgueres de frango",
+      "Sorvetes",
+      "Bolinho de Laranja com Calda de Maracujá",
+      "Bolinho de Frango com Cream Cheese",
+      "Bolinho de Coco com Limão",
+      "Tábua de frutas secas",
+      "Iogurte de frutas vermelhas"
+    ],
+    "specs": [
+      {
+        "label": "ABV",
+        "val": "2,51%"
+      },
+      {
+        "label": "IBU",
+        "val": "20,4"
+      }
+    ],
+    "sensory": [
+      "Perceptível",
+      "Leve",
+      "Explosivo (Tropical)",
+      "Máxima"
+    ]
+  },
+  {
+    "id": "s2m-0",
+    "name": "Hidromel",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "A bebida dos deuses e guerreiros nórdicos. Produzido com mel puro, leveduras selecionadas e água de qualidade, o hidromel equilibra doçura, acidez e um final longo e refinado. Disponível nas versões seco, semisseco, tradicional e frutado.",
+    "style": "Fermentado de Mel",
+    "profile": "Doce e aromática",
+    "pairings": [
+      "Queijos azuis",
+      "Sobremesas"
+    ],
+    "specs": [],
+    "sensory": []
+  },
+  {
+    "id": "s2m-1",
+    "name": "Cidra",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "Feita com maçãs frescas e prensadas, a cidra é fresca, borbulhante e elegante. Com notas florais e frutadas, é perfeita para quem aprecia uma bebida leve e refrescante. Produzida em pequenos lotes para máxima qualidade.",
+    "style": "Fermentado de Maçã",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Queijos frescos",
+      "Carne suína"
+    ],
+    "specs": [],
+    "sensory": []
+  },
+  {
+    "id": "s2m-2",
+    "name": "Vinho de Pera",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "Uma releitura sofisticada da fermentação de frutas. O vinho de pera S2M apresenta notas delicadas de fruta madura, leveza agradável e um equilíbrio sutil entre dulçor residual e acidez refrescante. Um rótulo especial para momentos únicos.",
+    "style": "Vinho de Fruta",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Peixes",
+      "Queijos frescos"
+    ],
+    "specs": [],
+    "sensory": []
+  },
+  {
+    "id": "s2m-3",
+    "name": "Vinho de Tamarindo",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "Exclusivo e audacioso. O tamarindo, ingrediente icônico da culinária brasileira, transforma-se aqui em um vinho de personalidade marcante: ácido, frutado, com um tanino natural singular que surpreende e conquista o paladar em cada gole.",
+    "style": "Vinho de Fruta · Tropical",
+    "profile": "Ácida e frutada",
+    "pairings": [
+      "Petiscos fritos",
+      "Queijos curados"
+    ],
+    "specs": [],
+    "sensory": []
+  },
+  {
+    "id": "s2m-4",
+    "name": "Refrigerantes Artesanais",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "Longe das fórmulas industriais, os refrigerantes são elaborados com extratos naturais, especiarias e frutas reais. Cada sabor é uma descoberta — do gengibre picante à limonada fermentada. Sem corantes artificiais, com alma de verdade.",
+    "style": "Artesanal · Natural",
+    "profile": "Leve e refrescante",
+    "pairings": [
+      "Petiscos",
+      "Hambúrgueres"
+    ],
+    "specs": [],
+    "sensory": []
+  },
+  {
+    "id": "s2m-5",
+    "name": "Bitters",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "description": "Concentrados aromáticos para elevar coquetéis e drinques. Macerados em álcool com ervas, raízes, cascas e especiarias, os bitters são o segredo de bares que valorizam o sabor. Algumas gotas transformam qualquer drink em experiência.",
+    "style": "Aromáticos · Coquetéis",
+    "profile": "Especiada",
+    "pairings": [
+      "Coquetéis"
+    ],
+    "specs": [],
+    "sensory": []
+  }
+]
