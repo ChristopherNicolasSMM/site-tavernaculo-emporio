@@ -43,7 +43,7 @@ async function products(db) {
   const {results} = await db.prepare('SELECT id, data FROM products').all();
   const items = new Map(catalog.map(p => [p.id,{photos:[],...p,price:null,promo:null,active:true}]));
   for(const {id,data} of results) items.set(id,JSON.parse(data));
-  return [...items.values()];
+  return [...items.values()].map(item=>({inStock:true,seasonal:false,...item}));
 }
 async function readBody(request, limit = 30000) {
   const raw = await request.text();
@@ -240,6 +240,7 @@ async function orderItems(db, requested) {
   return requested.map(entry=>{
     const {id,quantity}=entry??{};
     const item = current.get(id);
+    requireValue(item?.inStock!==false,'Um produto da sacola está fora de estoque. Remova-o para continuar.',409);
     requireValue(item?.active && item.price!==null && Number.isInteger(quantity) && quantity>=1 && quantity<=30 && !seen.has(id),'Um item da sacola está indisponível ou tem quantidade inválida.');
     seen.add(id);
     return {id,name:item.name,quantity,price:item.promo??item.price};
@@ -269,7 +270,8 @@ async function databaseBackup(db) {
   return downloadJSON('backup',{tables:Object.fromEntries(backupTables.map((table,index)=>[table,snapshots[index].results])),baseCatalog:catalog});
 }
 function productRecord(id, value, existing) {
-  const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true};
+  for(const name of ['inStock','seasonal']) requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
+  const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true,inStock:value.inStock??existing?.inStock??true,seasonal:value.seasonal??existing?.seasonal??false};
   requireValue(product.name && product.description && brands.includes(product.brand) && categories.includes(product.category),'Preencha nome, marca, categoria e descrição.');
   requireValue(product.promo===null || product.price!==null && product.promo<product.price,'O preço promocional precisa ser menor que o preço normal.');
   return product;
@@ -496,8 +498,18 @@ async function api(request, env, path) {
     requireValue(!discount || value.couponAmount===discount.amount,'O desconto mudou. Aplique o cupom novamente.',409);
     const total=subtotal+freight.fee-(discount?.amount??0);
     const data={name,phone,address,items,freight,subtotal,discount,total};
-    await db.prepare('INSERT INTO orders (id,data,account_id) VALUES (?,?,?) ON CONFLICT(id) DO NOTHING').bind(id,JSON.stringify(data),owner).run();
+    await db.prepare(`
+      INSERT INTO orders (id,data,account_id)
+      SELECT ?,?,?
+      WHERE NOT EXISTS (
+        SELECT 1 FROM json_each(?) AS requested
+        JOIN products AS product ON product.id=requested.value
+        WHERE json_extract(product.data,'$.inStock')=0
+      )
+      ON CONFLICT(id) DO NOTHING
+    `).bind(id,JSON.stringify(data),owner,JSON.stringify(items.map(item=>item.id))).run();
     const persisted=await db.prepare('SELECT data,account_id FROM orders WHERE id=?').bind(id).first();
+    requireValue(persisted,'Um produto da sacola está fora de estoque. Remova-o para continuar.',409);
     requireValue(persisted.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
     const confirmed=JSON.parse(persisted.data);
     return json({id,contact:settings.contact,total:confirmed.total,discount:confirmed.discount},201);
