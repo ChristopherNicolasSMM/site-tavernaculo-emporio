@@ -262,7 +262,7 @@ function product(id) {
   const bg=store.backgrounds[p.brand];
   main.classList.add('product-page');
   if(bg) main.style.setProperty('--back','url('+JSON.stringify(bg)+')');
-  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div><p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
+  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div><p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.category==='Gastronomia'?'<p><a class="button" href="/mapa?q='+encodeURIComponent(p.name)+'">O que beber com este petisco?</a></p>':'')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
   let index=0;
   function slide(step){
     index=(index+step+p.photos.length)%p.photos.length;
@@ -274,112 +274,196 @@ function product(id) {
     main.querySelector('#next').onclick=()=>slide(1);
   }
 }
+const pairingFamilies = [
+  {id:'cerveja', label:'Cerveja', note:'Comece pela intensidade do prato. O malte pode acompanhar a tostagem, e a acidez ou a carbonatação podem refrescar entre bocados. Molho e tempero costumam pesar mais na escolha que a proteína.'},
+  {id:'cidra', label:'Cidra', note:'Observe acidez, doçura, taninos e carbonatação. Uma cidra seca e viva pode acompanhar frituras e carne suína. Uma cidra mais intensa ou doce pode sustentar queijos fortes.'},
+  {id:'hidromel', label:'Hidromel', note:'O mel pode aparecer mesmo em um hidromel seco. Versões secas, semissecas e doces pedem combinações diferentes. Confirme a versão antes de escolher.'},
+  {id:'cachaca', label:'Cachaça', note:'A intensidade alcoólica e o tipo de madeira influenciam a escolha. Experimente uma branca leve com petiscos delicados e uma envelhecida mais encorpada com pratos tostados ou queijos intensos.'}
+];
+const pairingDishes = [
+  {id:'petiscos', title:'Petiscos e frituras', terms:/bolinho|fritur|\bfrit[oa]s?\b|pastel|torresmo|chips|croquete|empanad/, tips:[
+    ['cerveja','Pale Lager ou Witbier','Refrescância','A carbonatação faz contraste com o empanado e refresca o paladar entre as mordidas.',/pale lager|witbier/],
+    ['cidra','Cidra seca e viva','Contraste','Acidez e borbulhas equilibram a sensação de gordura da fritura. Confira se a versão é seca.'],
+    ['cachaca','Cachaça branca leve','Equilíbrio','Uma branca delicada mantém o sabor de petiscos como bolinho de bacalhau em evidência.',/\bbranca\b/]
+  ]},
+  {id:'grelhados', title:'Carnes e churrasco', terms:/churrasco|costela|rabada|carne|cordeiro|lingui|hamburg|suin|porco|grelhad/, tips:[
+    ['cerveja','Amber Ale ou Irish Red Ale','Semelhança','Notas tostadas e carameladas do malte acompanham a crosta das carnes grelhadas.',/amber ale|irish red ale|kentucky common/],
+    ['cidra','Cidra seca com carne suína','Contraste','A acidez refresca entre bocados, e a maçã conversa com o sabor da carne suína.'],
+    ['cachaca','Cachaça envelhecida','Semelhança','Um perfil de madeira e especiarias pode acompanhar a tostagem de carnes de sabor intenso.',/envelhecid|carvalho|amburana/]
+  ]},
+  {id:'mar', title:'Peixes e frutos do mar', terms:/ceviche|peixe|tilapia|camarao|bacalhau|frutos do mar|moqueca|ostra|sushi/, tips:[
+    ['cerveja','Witbier, Weissbier ou Pale Lager','Equilíbrio','Corpo leve preserva a delicadeza do prato. Em marinadas cítricas, procure uma cerveja com frescor ou notas de fruta.',/witbier|weissbier|pale lager|fruit beer/],
+    ['hidromel','Hidromel seco e delicado','Equilíbrio','Uma versão seca e leve acompanha peixes delicados sem sobrepor os sabores.'],
+    ['cachaca','Cachaça branca de perfil leve','Equilíbrio','Uma versão leve pode acompanhar peixe ou frutos do mar com pouco molho.',/\bbranca\b/]
+  ]},
+  {id:'queijos', title:'Queijos e tábuas', terms:/queijo|gouda|cheddar|parmesao|gorgonzola|brie|requeijao|tabua/, tips:[
+    ['cerveja','Lager para queijos frescos ou Amber Ale para curados','Equilíbrio','Acompanhe a intensidade do queijo. Malte mais presente pode sustentar a maturação e a tostagem de um queijo curado.',/pale lager|amber ale|best bitter/],
+    ['cidra','Cidra com acidez para queijos cremosos','Contraste','A acidez destaca o frescor entre bocados. Para queijos fortes, experimente uma cidra mais intensa.'],
+    ['hidromel','Hidromel doce com queijo azul','Contraste','O dulçor do mel contrasta com o sal e a intensidade do queijo azul.'],
+    ['cachaca','Cachaça envelhecida com queijo curado','Equilíbrio','Uma versão de maior corpo pode acompanhar a intensidade de um queijo bem curado.',/envelhecid|carvalho|amburana/]
+  ]},
+  {id:'picantes', title:'Pratos picantes', terms:/picant|apimentad|pimenta|curry|taco|mexican|moqueca/, tips:[
+    ['cerveja','Witbier ou Pale Lager de baixo amargor','Equilíbrio','Quando a pimenta domina, um perfil leve e de amargor contido deixa o tempero aparecer.',/witbier|pale lager/],
+    ['cidra','Cidra semisseca','Contraste','Um pouco de doçura pode suavizar a percepção da ardência. Confira o dulçor e o teor alcoólico da versão.'],
+    ['hidromel','Hidromel semisseco e leve','Contraste','Um toque de mel pode acompanhar a pimenta. Prefira uma versão leve se a ardência for intensa.']
+  ]},
+  {id:'doces', title:'Sobremesas', terms:/sobremesa|cheesecake|chocolate|\bdoce\b|bolo(?!inho)|torta|sorvete|goiabada/, tips:[
+    ['cerveja','Fruit Beer com sobremesa cítrica','Semelhança','A fruta aproxima os aromas. Com sobremesas muito doces, prefira uma bebida de dulçor suficiente para acompanhar.',/fruit beer/],
+    ['cidra','Cidra mais doce com sobremesa de maçã','Semelhança','Maçã e fruta assada criam afinidade. Uma cidra muito seca pode parecer mais ácida depois de um doce intenso.'],
+    ['hidromel','Hidromel doce','Semelhança','O mel pode acompanhar frutas, castanhas e sobremesas. Considere o dulçor da bebida em relação ao do prato.'],
+    ['cachaca','Cachaça envelhecida com notas doces ou tostadas','Semelhança','Notas de madeira podem acompanhar banana assada, baunilha ou chocolate, conforme a intensidade dos dois.',/envelhecid|carvalho|amburana/]
+  ]}
+];
+function pairingFamily(item) {
+  const text=norm(item.name+' '+item.style);
+  if(item.category==='Cervejas') return 'cerveja';
+  if(/\bcidra\b|\bcider\b/.test(text)) return 'cidra';
+  if(/\bhidromel\b|\bmead\b/.test(text)) return 'hidromel';
+  if(/\bcachaca\b/.test(text)) return 'cachaca';
+  return '';
+}
+function dishSuggestions(drinks,dish,selectedFamily) {
+  const tips=dish.tips.filter(([id])=>!selectedFamily||id===selectedFamily);
+  const matches=[];
+  for(const item of drinks){
+    const family=pairingFamily(item);
+    if(selectedFamily && family!==selectedFamily) continue;
+    const listed=item.pairings.find(food=>dish.terms.test(norm(food)));
+    const rule=tips.find(([id,,,,pattern])=>pattern&&family===id&&pattern.test(norm(item.style+' '+item.name)));
+    if(listed||rule) matches.push({item,listed,note:rule?.[3]||'',priority:listed&&rule?3:listed?2:1});
+  }
+  matches.sort((a,b)=>b.priority-a.priority||Number(b.item.inStock!==false)-Number(a.item.inStock!==false));
+  return {tips,matches};
+}
 function map() {
-  const drinks = store.products.filter(p => ['Cervejas', 'Outras bebidas'].includes(p.category));
-  const dishGroups = [
-    ['Churrasco e carnes', /carne|costela|cordeiro|churrasco|lingui|hamburg|porco|bode/],
-    ['Peixes e frutos do mar', /peixe|ceviche|camarao|bacalhau|frutos do mar|tilapia|moqueca|fish/],
-    ['Queijos', /queijo|gouda|cheddar/],
-    ['Petiscos e frituras', /bolinho|frit|chips|petisco|torresmo/],
-    ['Sobremesas', /sobremesa|chocolate|doce|torta de maca|frutas vermelhas/]
-  ];
-  const profiles = [...new Set(drinks.map(p => p.profile).filter(Boolean))];
-  const choices = {dish:dishGroups.map(([name]) => name), taste:profiles};
-  const labels = {dish:'Por prato', taste:'Por sabor'};
-  let route = '';
-  let choice = '';
-  let activeStyle = '';
+  const drinks=store.products.filter(p=>['Cervejas','Outras bebidas'].includes(p.category));
+  const profiles=[...new Set(drinks.map(p=>p.profile).filter(Boolean))];
+  const options={
+    dish:pairingDishes.map(d=>[d.id,d.title]),
+    taste:profiles.map(p=>[p,p]),
+    family:pairingFamilies.map(f=>[f.id,f.label])
+  };
+  let route='', choice='', family=null;
   main.classList.add('flavor-page');
   page(`
-    <div class="flavor-intro"><h1>Mapa de sabores</h1><p>Encontre uma bebida para o que vai à mesa ou para o sabor que você procura.</p></div>
+    <div class="flavor-intro"><h1>Mapa de sabores</h1><p>Escolha o que vai à mesa ou explore uma bebida. Veja combinações de sabores e encontre rótulos do catálogo.</p></div>
     <div class="flavor-layout">
       <section class="flavor-guide" aria-label="Descoberta guiada"><div id="guide-step"></div></section>
       <aside class="flavor-search">
         <label for="flavor-query">Buscar no mapa</label>
-        <div class="search-box"><input id="flavor-query" type="search" placeholder="Ex.: ceviche, caramelo ou Witbier" autocomplete="off"></div>
-        <p>Busque por prato, sabor, estilo ou rótulo.</p>
+        <div class="search-box"><input id="flavor-query" type="search" placeholder="Ex.: rabada, ceviche ou Witbier" autocomplete="off"></div>
+        <details class="pairing-basics"><summary>Como funciona a harmonização?</summary>
+          <p><strong>Equilibre a intensidade.</strong> Combine pratos delicados com bebidas leves e sabores marcantes com bebidas de presença semelhante.</p>
+          <p><strong>Procure semelhanças.</strong> Malte tostado e carnes grelhadas podem destacar suas notas em comum.</p>
+          <p><strong>Use o contraste.</strong> Acidez e carbonatação podem refrescar depois de um bocado gorduroso.</p>
+        </details>
       </aside>
     </div>
     <section id="flavor-results" class="flavor-results" hidden>
-      <div class="flavor-result-head"><div><h2 id="flavor-title" tabindex="-1"></h2><p id="flavor-count" class="muted" role="status"></p></div><label id="style-label">Estilo<select id="flavor-style"></select></label></div>
-      <div id="flavor-cards"></div>
-    </section>`);
-  const guide = main.querySelector('#guide-step');
-  const input = main.querySelector('#flavor-query');
-  const section = main.querySelector('#flavor-results');
-  const title = main.querySelector('#flavor-title');
-  const style = main.querySelector('#flavor-style');
-  function drawGuide(focus = false) {
-    if (!route) {
-      guide.innerHTML = `
-        <h2 tabindex="-1">Por onde você quer começar?</h2>
-        <div class="flavor-paths">
-          <button data-route="dish"><strong>Combinar com um prato</strong><span>Do petisco à sobremesa</span></button>
-          <button data-route="taste"><strong>Explorar um sabor</strong><span>Do refrescante ao maltado</span></button>
-        </div>`;
-    } else if (!choice) {
-      guide.innerHTML = '<button class="text-button" data-back="start">Voltar</button><h2 tabindex="-1">' +
-        (route === 'dish' ? 'O que vai à mesa?' : 'Qual sabor você procura?') +
-        '</h2><div class="flavor-options">' + choices[route].map((name, i) => '<button data-choice="' + i + '">' + esc(name) + '</button>').join('') + '</div>';
+      <div class="flavor-result-head"><div><h2 id="flavor-title"></h2><p id="flavor-count" class="muted" role="status"></p></div>
+        <label id="pairing-family-label" hidden>Tipo de bebida<select id="pairing-family"></select></label>
+      </div>
+      <div id="pairing-suggestions"></div><div id="flavor-cards"></div>
+    </section>
+    <details class="pairing-sources"><summary>Referências do mapa</summary>
+      <ul>
+        <li><a href="https://cdn.brewersassociation.org/wp-content/uploads/2019/06/Craft-Beer-and-Food-Pairing-Guide.pdf" target="_blank" rel="noopener">Brewers Association · Cerveja e comida</a></li>
+        <li><a href="https://ciderassociation.z2systems.com/np/viewDocument?id=4028e4e5686fe73d01689d0dfd440249&amp;orgId=ciderassociation" target="_blank" rel="noopener">American Cider Association · Cidra e comida</a></li>
+        <li><a href="https://www.bjcp.org/style/2015/mead/" target="_blank" rel="noopener">BJCP · Hidromel tradicional</a></li>
+        <li><a href="https://arquivos.ufrrj.br/arquivos/202320619173b638519208d6d3c7f0e0f/aula_CACHAA.pdf" target="_blank" rel="noopener">UFRRJ · Cachaça e harmonização</a></li>
+      </ul>
+    </details>`);
+  const guide=main.querySelector('#guide-step');
+  const input=main.querySelector('#flavor-query');
+  const section=main.querySelector('#flavor-results');
+  const title=main.querySelector('#flavor-title');
+  const select=main.querySelector('#pairing-family');
+  const guidance=main.querySelector('#pairing-suggestions');
+  function drawGuide(focus=false) {
+    const selected=options[route]?.find(([id])=>id===choice)?.[1];
+    if(!route) guide.innerHTML=`<h2 tabindex="-1">Por onde você quer começar?</h2>
+      <div class="flavor-paths">
+        <button data-route="dish"><strong>Combinar com um prato</strong><span>Do petisco à sobremesa</span></button>
+        <button data-route="family"><strong>Explorar por bebida</strong><span>Cerveja, cidra, hidromel ou cachaça</span></button>
+      </div><button class="text-button" data-route="taste">Escolher pelo sabor</button>`;
+    else if(!selected) {
+      const prompts={dish:'O que vai à mesa?',taste:'Qual sabor você procura?',family:'Qual bebida quer conhecer?'};
+      guide.innerHTML='<button class="text-button" data-back="start">Voltar</button><h2 tabindex="-1">'+prompts[route]+'</h2><div class="flavor-options">'+
+        options[route].map(([id,label])=>'<button data-choice="'+esc(id)+'">'+esc(label)+'</button>').join('')+'</div>';
+    } else guide.innerHTML='<h2 tabindex="-1">'+esc(selected)+'</h2><div class="actions"><button class="text-button" data-back="choices">Trocar escolha</button><button class="text-button" data-back="start">Recomeçar</button></div>';
+    if(focus) guide.querySelector('h2').focus();
+  }
+  function tipCards(tips) {
+    return '<div class="pairing-grid">'+tips.map(([id,style,method,reason])=>`
+      <article class="pairing-tip"><p class="eyebrow">${pairingFamilies.find(f=>f.id===id).label} · ${esc(method)}</p>
+        <h3>${esc(style)}</h3><p>${esc(reason)}</p></article>`).join('')+'</div>';
+  }
+  function productResults(matches) {
+    if(!matches.length) return '<p class="muted">Nenhum rótulo do catálogo para esta seleção.</p>';
+    return '<ul class="flavor-list">'+matches.map(({item:p,listed,note})=>`
+      <li><a href="${productURL(p)}"><div class="flavor-image">${visual(p)}</div><div>
+        <span class="eyebrow">${esc(p.brand)}</span><h3>${esc(p.name)}</h3><p class="muted">${esc(p.style||p.category)}</p>
+        ${listed?'<p class="flavor-reason">Combina com '+esc(listed)+'</p>':''}
+        ${note?'<p class="flavor-reason">'+esc(note)+'</p>':''}${productBadges(p)}
+      </div><span class="flavor-detail">Ver rótulo</span></a></li>`).join('')+'</ul>';
+  }
+  function recommendations() {
+    const query=input.value.trim();
+    const normalized=norm(query);
+    const specificDish=/\b(ceviche|moqueca|sushi)\b/.test(normalized)?'mar':
+      /\b(picante|apimentado|curry)\b/.test(normalized)?'picantes':
+      /\b(chocolate|cheesecake|sobremesa|sorvete)\b/.test(normalized)?'doces':'';
+    const dish=query?(pairingDishes.find(d=>d.id===specificDish)||pairingDishes.find(d=>d.terms.test(normalized))):
+      route==='dish'?pairingDishes.find(d=>d.id===choice):null;
+    const beverage=query?pairingFamilies.find(f=>normalized.split(/\s+/).includes(norm(f.label))):
+      route==='family'?pairingFamilies.find(f=>f.id===choice):null;
+    const familyFilter=family??(dish?.tips.some(([id])=>id===beverage?.id)?beverage.id:'');
+    const active=Boolean(query||choice);
+    section.hidden=!active;
+    if(!active) return;
+    const showFamily=Boolean(dish);
+    main.querySelector('#pairing-family-label').hidden=!showFamily;
+    if(showFamily){
+      select.innerHTML='<option value="">Todos os tipos</option>'+pairingFamilies.filter(f=>dish.tips.some(([id])=>id===f.id)).map(f=>'<option value="'+f.id+'">'+f.label+'</option>').join('');
+      select.value=familyFilter;
+    }
+    const direct=query?drinks.filter(p=>searchMatches(query,[p.name,p.brand,p.style,p.profile,p.description,...p.pairings,...(p.sensory||[])])):null;
+    let matches=[];
+    guidance.replaceChildren();
+    if(dish) {
+      const result=dishSuggestions(drinks,dish,familyFilter);
+      const exact=new Set((direct||[]).map(p=>p.id));
+      matches=result.matches.sort((a,b)=>Number(exact.has(b.item.id))-Number(exact.has(a.item.id)));
+      title.textContent=query?'Harmonizações para “'+query+'”':'Harmonizações para '+dish.title.toLowerCase();
+      guidance.innerHTML=tipCards(result.tips);
+    } else if(beverage) {
+      title.textContent=beverage.label+' à mesa';
+      const tips=pairingDishes.flatMap(d=>d.tips.filter(([id])=>id===beverage.id));
+      guidance.innerHTML='<p class="pairing-note">'+esc(beverage.note)+'</p>'+tipCards(tips);
+      matches=drinks.filter(p=>pairingFamily(p)===beverage.id).map(item=>({item,listed:item.pairings[0]}));
     } else {
-      guide.innerHTML = '<p class="kicker">' + labels[route] + '</p><h2 tabindex="-1">' + esc(choice) +
-        '</h2><div class="actions"><button class="text-button" data-back="choices">Trocar escolha</button><button class="text-button" data-back="start">Recomeçar</button></div>';
+      title.textContent=query?'Resultados da busca':'Rótulos que combinam';
+      matches=(direct||drinks.filter(p=>p.profile===choice)).map(item=>({item,listed:query?item.pairings.find(food=>searchMatches(query,[food])):'',note:item.profile}));
     }
-    if (focus) guide.querySelector('h2').focus();
+    main.querySelector('#flavor-count').textContent=matches.length+(matches.length===1?' rótulo no catálogo':' rótulos no catálogo');
+    main.querySelector('#flavor-cards').innerHTML=productResults(matches);
   }
-  function reason(p, query) {
-    const pairing = query
-      ? p.pairings.find(food => searchMatches(query, [food]))
-      : route === 'dish' && choice ? p.pairings.find(food => dishGroups.find(([name]) => name === choice)[1].test(norm(food))) : '';
-    return pairing ? 'Combina com ' + pairing : p.profile;
-  }
-  function recommendations(keepStyle = false) {
-    const query = input.value.trim();
-    section.hidden = !query && !choice;
-    if (section.hidden) return;
-    const dish = dishGroups.find(([name]) => route === 'dish' && name === choice)?.[1];
-    const items = drinks.filter(p => query
-      ? searchMatches(query, [p.name,p.brand,p.style,p.profile,p.description,...p.pairings,...(p.sensory || [])])
-      : route === 'taste' ? p.profile === choice : p.pairings.some(pair => dish.test(norm(pair))));
-    const styles = [...new Set(items.map(p => p.style || p.category))];
-    if (!keepStyle || !styles.includes(activeStyle)) activeStyle = '';
-    style.innerHTML = '<option value="">Todos os estilos</option>' + styles.map(s => '<option>' + esc(s) + '</option>').join('');
-    style.value = activeStyle;
-    main.querySelector('#style-label').hidden = styles.length < 2;
-    const filtered = items.filter(p => !activeStyle || (p.style || p.category) === activeStyle);
-    title.textContent = query ? 'Resultados da busca' : 'Rótulos que combinam';
-    main.querySelector('#flavor-count').textContent = filtered.length + (filtered.length === 1 ? ' rótulo' : ' rótulos');
-    main.querySelector('#flavor-cards').innerHTML = filtered.length ? '<ul class="flavor-list">' + filtered.map(p => {
-      const note = reason(p, query);
-      return '<li><a href="' + productURL(p) + '"><div class="flavor-image">' + visual(p) + '</div><div><span class="eyebrow">' +
-        esc(p.brand) + '</span><h3>' + esc(p.name) + '</h3><p class="muted">' + esc(p.style || p.category) + '</p>' +
-        (note ? '<p class="flavor-reason">' + esc(note) + '</p>' : '') + '</div><span class="flavor-detail">Ver rótulo</span></a></li>';
-    }).join('') + '</ul>' : '<div class="empty-state"><p>Tente uma busca mais curta, como “trigo” ou “queijo”.</p><button type="button" id="clear-flavor">Limpar busca</button></div>';
-    main.querySelector('#clear-flavor')?.addEventListener('click', () => {
-      input.value = '';
-      recommendations();
-      input.focus();
-    });
-  }
-  guide.addEventListener('click', event => {
-    const button = event.target.closest('button');
-    if (!button) return;
-    input.value = '';
-    if (button.dataset.route) route = button.dataset.route;
-    else if (button.dataset.choice !== undefined) choice = choices[route][Number(button.dataset.choice)];
-    else {
-      choice = '';
-      if (button.dataset.back === 'start') route = '';
-    }
+  guide.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if(!button) return;
+    input.value='';
+    family=null;
+    if(button.dataset.route){route=button.dataset.route;choice='';}
+    else if(button.dataset.choice) choice=button.dataset.choice;
+    else {choice='';if(button.dataset.back==='start') route='';}
     drawGuide(true);
     recommendations();
   });
-  input.addEventListener('input', () => recommendations());
-  style.addEventListener('change', () => {
-    activeStyle = style.value;
-    recommendations(true);
-  });
+  input.addEventListener('input',()=>{family=null;recommendations();});
+  select.addEventListener('change',()=>{family=select.value;recommendations();});
+  input.value=new URLSearchParams(location.search).get('q')||'';
   drawGuide();
+  recommendations();
 }
 function bag(user, retainedCoupon = ""){
   const rows=Object.entries(cart).map(([id,q])=>[store.products.find(p=>p.id===id),q,id]);

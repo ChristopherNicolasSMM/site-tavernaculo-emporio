@@ -193,3 +193,13 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .brand-story{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1rem 2rem;margin-bottom:2.4rem;border-bottom:1px solid var(--line);padding-bottom:1rem}
 .brand-story h2{font-size:clamp(1.45rem,2.5vw,1.85rem)}
 @media(max-width:620px){.brand-grid{grid-template-columns:1fr}.brand-hero::after{background:linear-gradient(90deg,#1a110bf2,#1a110ba0)}}
+.pairing-basics{margin-top:1rem}
+.pairing-basics p{margin-top:.6rem}
+.pairing-sources{margin-top:2rem;color:var(--muted)}
+.pairing-sources a{text-decoration:underline;text-underline-offset:.2em}
+.pairing-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.8rem;margin-bottom:1.2rem}
+.pairing-tip{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:1rem}
+.pairing-tip h3{font-size:1.2rem}
+.pairing-tip p:last-child,.pairing-note{color:var(--muted);margin-bottom:0}
+.pairing-note{margin:0 0 1rem}
+.flavor-list .product-badges{margin:.35rem 0 0}
