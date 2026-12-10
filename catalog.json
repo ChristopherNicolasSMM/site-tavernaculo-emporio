@@ -565,5 +565,45 @@
       }
     ],
     "sensory": []
+  },
+  {
+    "id": "bolinho-de-rabada-e-milho",
+    "name": "Bolinho de Rabada e Milho",
+    "brand": "Tavernáculo",
+    "category": "Gastronomia",
+    "style": "Petisco congelado",
+    "description": "Rabada desfiada com farinha de milho hidratada no próprio caldo da carne, cheiro-verde e um toque de noz-moscada.",
+    "profile": "Carnudo e condimentado",
+    "pairings": [
+      "Irish Red Ale",
+      "Best Bitter"
+    ],
+    "specs": [
+      {
+        "label": "Embalagem",
+        "val": "10 unidades"
+      }
+    ],
+    "sensory": []
+  },
+  {
+    "id": "bolinho-de-linguica-com-queijo-meia-cura",
+    "name": "Bolinho de Linguiça com Queijo Meia Cura",
+    "brand": "Tavernáculo",
+    "category": "Gastronomia",
+    "style": "Petisco congelado",
+    "description": "Linguiça de pernil com recheio de queijo meia cura, raspas de limão e manjerona. Empanado em farinha panko.",
+    "profile": "Queijo e ervas",
+    "pairings": [
+      "Lager clara",
+      "American Amber Ale"
+    ],
+    "specs": [
+      {
+        "label": "Embalagem",
+        "val": "10 unidades"
+      }
+    ],
+    "sensory": []
   }
 ]
