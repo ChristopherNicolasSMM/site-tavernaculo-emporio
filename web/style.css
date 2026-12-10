@@ -211,3 +211,13 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .admin-record form,.admin-record-actions{margin-top:.7rem}
 .remove-product{color:#f5bbb0;border-color:#8f5750}
 #admin-pagination{margin-top:1rem;align-items:center}
+.visual img{object-position:center}
+.product-admin-card{display:flex;justify-content:space-between;align-items:center;gap:.65rem 1rem;flex-wrap:wrap}
+.product-admin-card p,.product-admin-card .admin-record-actions{margin:0}
+.product-admin-card .actions p{max-width:33ch;font-size:.88rem}
+#admin-dialog{max-width:min(48rem,calc(100% - 1.25rem));width:100%;max-height:calc(100dvh - 2rem);padding:clamp(.8rem,3vw,1.5rem);border:1px solid var(--line);border-radius:10px;color:var(--cream);background:var(--panel);overflow:auto}
+#admin-dialog::backdrop{background:#0e0806c9}
+.admin-dialog-heading{display:flex;justify-content:space-between;align-items:start;gap:.8rem}
+.admin-dialog-heading h2{font-size:clamp(1.25rem,4vw,1.85rem);margin-bottom:.25rem}
+.admin-dialog-heading button{flex-shrink:0}
+#admin-dialog form .primary{justify-self:start}

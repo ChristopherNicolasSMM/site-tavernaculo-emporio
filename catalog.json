@@ -192,7 +192,11 @@
       "Médio (Milho)",
       "Pão · Caramelo",
       "Alta"
-    ]
+    ],
+    "photos": [
+      "/media/ilustracao-joaodebarro"
+    ],
+    "illustrative": true
   },
   {
     "id": "juramento",
@@ -258,7 +262,11 @@
       "Médio-Baixo",
       "Biscoito",
       "Alta (Session)"
-    ]
+    ],
+    "photos": [
+      "/media/ilustracao-guarda"
+    ],
+    "illustrative": true
   },
   {
     "id": "druida",
@@ -473,7 +481,11 @@
       "Sobremesas"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-0"
+    ],
+    "illustrative": true
   },
   {
     "id": "s2m-1",
@@ -488,7 +500,11 @@
       "Carne suína"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-1"
+    ],
+    "illustrative": true
   },
   {
     "id": "s2m-2",
@@ -503,7 +519,11 @@
       "Queijos frescos"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-2"
+    ],
+    "illustrative": true
   },
   {
     "id": "s2m-3",
@@ -518,7 +538,11 @@
       "Queijos curados"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-3"
+    ],
+    "illustrative": true
   },
   {
     "id": "s2m-4",
@@ -533,7 +557,11 @@
       "Hambúrgueres"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-4"
+    ],
+    "illustrative": true
   },
   {
     "id": "s2m-5",
@@ -547,7 +575,11 @@
       "Coquetéis"
     ],
     "specs": [],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-s2m-5"
+    ],
+    "illustrative": true
   },
   {
     "id": "sequito-carvalho",
@@ -568,7 +600,11 @@
         "val": "Carvalho"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-sequito-carvalho"
+    ],
+    "illustrative": true
   },
   {
     "id": "bolinho-de-malte-defumado",
@@ -588,7 +624,11 @@
         "val": "10 unidades"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-bolinho-de-malte-defumado"
+    ],
+    "illustrative": true
   },
   {
     "id": "bolinho-de-mandioca-com-carne-seca",
@@ -608,7 +648,11 @@
         "val": "10 unidades"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-bolinho-de-mandioca-com-carne-seca"
+    ],
+    "illustrative": true
   },
   {
     "id": "degustacao-da-taverna",
@@ -632,7 +676,11 @@
         "val": "5 de cada"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-degustacao-da-taverna"
+    ],
+    "illustrative": true
   },
   {
     "id": "bolinho-de-rabada-e-milho",
@@ -652,7 +700,11 @@
         "val": "10 unidades"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-bolinho-de-rabada-e-milho"
+    ],
+    "illustrative": true
   },
   {
     "id": "bolinho-de-linguica-com-queijo-meia-cura",
@@ -672,7 +724,11 @@
         "val": "10 unidades"
       }
     ],
-    "sensory": []
+    "sensory": [],
+    "photos": [
+      "/media/ilustracao-bolinho-de-linguica-com-queijo-meia-cura"
+    ],
+    "illustrative": true
   },
   {
     "id": "garra-de-basilisco",

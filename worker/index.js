@@ -43,7 +43,7 @@ async function products(db, includeDeleted = false) {
   const {results} = await db.prepare('SELECT id, data FROM products').all();
   const items = new Map(catalog.map(p => [p.id,{photos:[],...p,price:null,promo:null,active:true}]));
   for(const {id,data} of results) items.set(id,JSON.parse(data));
-  return [...items.values()].filter(item=>includeDeleted || !item.deleted).map(item=>({inStock:true,seasonal:false,...item}));
+  return [...items.values()].filter(item=>includeDeleted || !item.deleted).map(item=>({inStock:true,seasonal:false,illustrative:false,...item}));
 }
 async function readBody(request, limit = 30000) {
   const raw = await request.text();
@@ -163,7 +163,15 @@ async function emailAuthAPI(request,env,path,method) {
   const id=await emailAccount(env.DB,verified,true);
   const row=await env.DB.prepare('SELECT id FROM accounts WHERE id=?').bind(id).first();
   requireValue(row,'Já existe um cadastro com esse e-mail. Entre com ChatGPT e vincule em Minha conta.',409);
+  await requireAccountAccess(env.DB,id);
   return withAuthCookie({ok:true},token,Math.min(3600,Math.max(1,Number(result.data.expires_in)||3600)));
+}
+async function requireAccountAccess(db,id) {
+  const restriction=await db.prepare('SELECT kind,expires_at FROM account_restrictions WHERE account_id=? AND (expires_at IS NULL OR expires_at>?)').bind(id,Date.now()).first();
+  if(!restriction) return;
+  const label=restriction.kind==='banned'?'banida':'bloqueada';
+  const until=restriction.expires_at===null?'':(' até '+new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'}).format(new Date(restriction.expires_at)));
+  requireValue(false,'Sua conta está '+label+until+'. Entre em contato com o Tavernáculo.',403);
 }
 async function account(request, env, create = false) {
   const db=env.DB;
@@ -174,7 +182,9 @@ async function account(request, env, create = false) {
     if(!verified) return null;
     const storeId=await emailAccount(db,verified,false);
     const user=await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(storeId).first();
-    return user?{...user,profile:JSON.parse(user.profile),login:'email'}:null;
+    if(!user) return null;
+    await requireAccountAccess(db,storeId);
+    return {...user,profile:JSON.parse(user.profile),login:'email'};
   }
   let user = await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(id).first();
   if (!user && create) {
@@ -187,6 +197,7 @@ async function account(request, env, create = false) {
     user = await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(id).first();
   }
   if (!user) return null;
+  await requireAccountAccess(db,id);
   if (user.email !== email) await db.prepare('UPDATE accounts SET email=? WHERE id=?').bind(email,id).run();
   return {...user,email,profile:JSON.parse(user.profile),login:'chatgpt'};
 }
@@ -256,7 +267,7 @@ async function discountFor(db, value, subtotal) {
   return {code,amount:Math.min(subtotal,calculated)};
 }
 const catalogFormat = 'tavernaculo-catalog';
-const backupTables = ['products','settings','orders','accounts','coupons','email_identities'];
+const backupTables = ['products','settings','orders','accounts','coupons','email_identities','account_restrictions'];
 const importLimit = 750000;
 
 function downloadJSON(kind, data) {
@@ -270,8 +281,8 @@ async function databaseBackup(db) {
   return downloadJSON('backup',{tables:Object.fromEntries(backupTables.map((table,index)=>[table,snapshots[index].results])),baseCatalog:catalog});
 }
 function productRecord(id, value, existing) {
-  for(const name of ['inStock','seasonal']) requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
-  const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true,inStock:value.inStock??existing?.inStock??true,seasonal:value.seasonal??existing?.seasonal??false};
+  for(const name of ['inStock','seasonal','illustrative']) requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
+  const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true,inStock:value.inStock??existing?.inStock??true,seasonal:value.seasonal??existing?.seasonal??false,illustrative:value.illustrative??existing?.illustrative??false};
   requireValue(product.name && product.description && brands.includes(product.brand) && categories.includes(product.category),'Preencha nome, marca, categoria e descrição.');
   requireValue(product.promo===null || product.price!==null && product.promo<product.price,'O preço promocional precisa ser menor que o preço normal.');
   if (value.sensory!==undefined) product.sensory=list(value.sensory);
@@ -419,7 +430,9 @@ async function admin(request, env, path, method) {
     if (isAdmin) {
       const [items,users,coupons,ordered] = await Promise.all([
         products(db,true),
-        db.prepare("SELECT id,email,role,json_extract(profile,'$.name') AS name,json_extract(profile,'$.phone') AS phone FROM accounts ORDER BY email").all(),
+        db.prepare(`SELECT a.id,a.email,a.role,json_extract(a.profile,'$.name') AS name,json_extract(a.profile,'$.phone') AS phone,
+          r.kind AS restriction,r.expires_at AS restrictionUntil,r.reason AS restrictionReason
+          FROM accounts a LEFT JOIN account_restrictions r ON r.account_id=a.id AND (r.expires_at IS NULL OR r.expires_at>?) ORDER BY a.email`).bind(Date.now()).all(),
         db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all(),
         db.prepare(orderedProductIds).all()
       ]);
@@ -455,10 +468,31 @@ async function admin(request, env, path, method) {
     await writeSetting(db,'logistics_access',Object.fromEntries(scopes.map(scope=>[scope,value[scope]])));
     return json({ok:true});
   }
+  if(path==='/api/admin/user-restriction'){
+    const id=clean(value.id,250);
+    requireValue(id && id!==user.id,'Você não pode restringir sua própria conta.',403);
+    const target=await db.prepare('SELECT id FROM accounts WHERE id=?').bind(id).first();
+    requireValue(target,'Usuário não encontrado.',404);
+    if(value.kind==='clear'){
+      await db.prepare('DELETE FROM account_restrictions WHERE account_id=?').bind(id).run();
+      return json({ok:true});
+    }
+    requireValue(['blocked','banned'].includes(value.kind),'Tipo de restrição inválido.');
+    requireValue(value.hours===null || Number.isSafeInteger(value.hours)&&value.hours>=1&&value.hours<=87600,'Informe a duração em horas ou selecione Permanente.');
+    const now=Date.now();
+    const expiry=value.hours===null?null:now+value.hours*3600000;
+    const changed=await db.prepare(`INSERT INTO account_restrictions (account_id,kind,expires_at,reason,updated_at,updated_by)
+      SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM accounts WHERE id=? AND role='admin')
+      AND NOT EXISTS (SELECT 1 FROM account_restrictions WHERE account_id=? AND (expires_at IS NULL OR expires_at>?))
+      ON CONFLICT(account_id) DO UPDATE SET kind=excluded.kind,expires_at=excluded.expires_at,reason=excluded.reason,updated_at=excluded.updated_at,updated_by=excluded.updated_by`)
+      .bind(id,value.kind,expiry,clean(value.reason,500),now,user.id,user.id,user.id,now).run();
+    requireValue(changed.meta.changes===1,'Seu acesso administrativo mudou. Atualize o painel.',403);
+    return json({ok:true});
+  }
   if (path === '/api/admin/user') {
     requireValue(roles.includes(value.role),'Grupo inválido.');
-    const result=await db.prepare("UPDATE accounts SET role=? WHERE id=? AND (role!='admin' OR ?='admin' OR EXISTS (SELECT 1 FROM accounts AS other WHERE other.role='admin' AND other.id!=?))")
-      .bind(value.role,clean(value.id,250),value.role,clean(value.id,250)).run();
+    const result=await db.prepare("UPDATE accounts SET role=? WHERE id=? AND (role!='admin' OR ?='admin' OR EXISTS (SELECT 1 FROM accounts AS other WHERE other.role='admin' AND other.id!=? AND NOT EXISTS (SELECT 1 FROM account_restrictions r WHERE r.account_id=other.id AND (r.expires_at IS NULL OR r.expires_at>?))))")
+      .bind(value.role,clean(value.id,250),value.role,clean(value.id,250),Date.now()).run();
     requireValue(result.meta.changes===1,'Não foi possível alterar o acesso. Mantenha pelo menos um administrador.',409);
     return json({ok:true});
   }
@@ -559,9 +593,13 @@ async function api(request, env, path) {
         JOIN products AS product ON product.id=requested.value
         WHERE json_extract(product.data,'$.inStock')=0 OR json_extract(product.data,'$.deleted')=1
       )
+      AND NOT EXISTS (
+        SELECT 1 FROM account_restrictions WHERE account_id=? AND (expires_at IS NULL OR expires_at>?)
+      )
       ON CONFLICT(id) DO NOTHING
-    `).bind(id,JSON.stringify(data),owner,JSON.stringify(items.map(item=>item.id))).run();
+    `).bind(id,JSON.stringify(data),owner,JSON.stringify(items.map(item=>item.id)),owner,Date.now()).run();
     const persisted=await db.prepare('SELECT data,account_id FROM orders WHERE id=?').bind(id).first();
+    if(!persisted && owner) await requireAccountAccess(db,owner);
     requireValue(persisted,'Um produto da sacola está fora de estoque. Remova-o para continuar.',409);
     requireValue(persisted.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
     const confirmed=JSON.parse(persisted.data);

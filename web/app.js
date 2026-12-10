@@ -37,7 +37,7 @@ function price(p) {
 const productURL = p => '/produto/'+encodeURIComponent(p.id);
 function visual(p,index=0) {
   return '<div class="visual" style="--tone:'+tones[p.brand]+'">'+
-    (p.photos[index]?'<img src="'+esc(p.photos[index])+'" alt="'+esc(p.name)+' — foto '+(index+1)+'" loading="lazy">'+(p.artwork?'<span>Arte do rótulo</span>':''):
+    (p.photos[index]?'<img src="'+esc(p.photos[index])+'" alt="'+esc(p.name)+(p.illustrative?' — imagem ilustrativa':p.artwork?' — arte do rótulo':' — foto '+(index+1))+'" loading="lazy">'+(p.illustrative?'<span>Imagem ilustrativa</span>':p.artwork?'<span>Arte do rótulo</span>':''):
     (['Cervejas','Outras bebidas'].includes(p.category)?'<div class="bottle" aria-hidden="true"><b>✦</b></div>':'')+'<span>Foto em breve</span>')+'</div>';
 }
 const canBuy = p => Boolean(p && p.inStock!==false && p.price!==null);
@@ -638,7 +638,19 @@ function emailEntry() {
   setupEmailForms(container);
 }
 async function myAccount() {
-  const data=await api('account');
+  let data;
+  try { data=await api('account'); }
+  catch(error){
+    if(error.status!==403) throw error;
+    page('<h1>Acesso restrito</h1><p>'+esc(error.message)+'</p><button id="restricted-logout">Sair da conta</button>');
+    main.querySelector('#restricted-logout').onclick=async()=>{
+      try {
+        await api('email-auth/logout','POST',{});
+        location.assign('/signout-with-chatgpt?return_to=%2Fminha-conta');
+      } catch(error){announce(error.message);}
+    };
+    return;
+  }
   const user=data.user;
   if (!user && data.emailLogin) return emailEntry();
   if (!user) return page('<h1>Minha conta</h1><section class="panel account-entry"><h2>Entre ou crie seu cadastro</h2><p>Use sua conta ChatGPT para acessar o Tavernáculo, salvar seus dados e acompanhar seus pedidos. Seu cadastro é criado no primeiro acesso.</p>'+signIn('/minha-conta')+'</section>');
@@ -711,7 +723,7 @@ async function admin() {
     return list.map(item=>'<option '+(item===value?'selected':'')+'>'+esc(item)+'</option>').join('');
   }
   function productForm(p={}){
-    return '<form class="stack" data-product="'+esc(p.id)+'"><div class="row"><label>Nome<input name="name" required value="'+esc(p.name)+'"></label><label>Marca<select name="brand">'+options(brands,p.brand||'Tavernáculo')+'</select></label><label>Categoria<select name="category">'+options(categories,p.category)+'</select></label><label>Estilo<input name="style" value="'+esc(p.style)+'"></label><label>Perfil de sabor<input name="profile" value="'+esc(p.profile)+'"></label></div><label>Descrição<textarea name="description" rows="3" required>'+esc(p.description)+'</textarea></label><label>Harmonizações (uma por linha)<textarea name="pairings" rows="3">'+esc((p.pairings||[]).join('\n'))+'</textarea></label><label>Ficha técnica (campo: valor, um por linha)<textarea name="specs" rows="4">'+esc((p.specs||[]).map(spec=>spec.label+': '+spec.val).join('\n'))+'</textarea></label><label>Notas sensoriais (uma por linha)<textarea name="sensory" rows="3">'+esc((p.sensory||[]).join('\n'))+'</textarea></label><label>Imagens (até oito, uma por linha, com link HTTPS)<textarea name="photos" rows="2">'+esc((p.photos||[]).join('\n'))+'</textarea></label><div class="row"><label>Preço normal em R$<input name="price" type="number" min="0" step=".01" value="'+(p.price==null?'':p.price/100)+'"></label><label>Preço promocional em R$<input name="promo" type="number" min="0" step=".01" value="'+(p.promo==null?'':p.promo/100)+'"></label></div><label class="check"><input name="artwork" type="checkbox" '+(p.artwork?'checked':'')+'> Identificar galeria como arte do rótulo</label><label class="check"><input name="active" type="checkbox" '+(p.active!==false?'checked':'')+'> Exibir no catálogo</label><label class="check"><input name="seasonal" type="checkbox" '+(p.seasonal?'checked':'')+'> Exibir selo Sazonal</label><label class="check"><input name="inStock" type="checkbox" '+(p.inStock!==false?'checked':'')+'> Em estoque</label><button class="primary">Salvar produto</button></form>';
+    return '<form class="stack" data-product="'+esc(p.id)+'"><div class="row"><label>Nome<input name="name" required value="'+esc(p.name)+'"></label><label>Marca<select name="brand">'+options(brands,p.brand||'Tavernáculo')+'</select></label><label>Categoria<select name="category">'+options(categories,p.category)+'</select></label><label>Estilo<input name="style" value="'+esc(p.style)+'"></label><label>Perfil de sabor<input name="profile" value="'+esc(p.profile)+'"></label></div><label>Descrição<textarea name="description" rows="3" required>'+esc(p.description)+'</textarea></label><label>Harmonizações (uma por linha)<textarea name="pairings" rows="3">'+esc((p.pairings||[]).join('\n'))+'</textarea></label><label>Ficha técnica (campo: valor, um por linha)<textarea name="specs" rows="4">'+esc((p.specs||[]).map(spec=>spec.label+': '+spec.val).join('\n'))+'</textarea></label><label>Notas sensoriais (uma por linha)<textarea name="sensory" rows="3">'+esc((p.sensory||[]).join('\n'))+'</textarea></label><label>Imagens (até oito, uma por linha, com link HTTPS)<textarea name="photos" rows="2">'+esc((p.photos||[]).join('\n'))+'</textarea></label><div class="row"><label>Preço normal em R$<input name="price" type="number" min="0" step=".01" value="'+(p.price==null?'':p.price/100)+'"></label><label>Preço promocional em R$<input name="promo" type="number" min="0" step=".01" value="'+(p.promo==null?'':p.promo/100)+'"></label></div><label class="check"><input name="illustrative" type="checkbox" '+(p.illustrative?'checked':'')+'> Identificar galeria como imagem ilustrativa</label><label class="check"><input name="artwork" type="checkbox" '+(p.artwork?'checked':'')+'> Identificar galeria como arte do rótulo</label><label class="check"><input name="active" type="checkbox" '+(p.active!==false?'checked':'')+'> Exibir no catálogo</label><label class="check"><input name="seasonal" type="checkbox" '+(p.seasonal?'checked':'')+'> Exibir selo Sazonal</label><label class="check"><input name="inStock" type="checkbox" '+(p.inStock!==false?'checked':'')+'> Em estoque</label><button class="primary">Salvar produto</button></form>';
   }
   function selectOptions(labels,current) {
     return Object.entries(labels).map(([value,label])=>'<option value="'+value+'" '+(value===current?'selected':'')+'>'+esc(label)+'</option>').join('');
@@ -728,8 +740,32 @@ async function admin() {
         (canEdit?'<button class="primary">Salvar '+label.toLowerCase()+'</button>':'<p class="muted">Somente visualização.</p>')+'</form>';
     }).join('');
   }
+  const restrictionLabels={blocked:'Bloqueado',banned:'Banido'};
+  function restrictionSummary(user) {
+    if(!user.restriction) return 'Acesso ativo';
+    return restrictionLabels[user.restriction]+(user.restrictionUntil===null?' · Permanente':' · Até '+statusesDate.format(new Date(user.restrictionUntil)));
+  }
   function users(items) {
-    return items.map(user=>'<form class="user-row" data-user="'+esc(user.id)+'"><div><strong>'+esc(user.name||user.email)+'</strong><br><span class="muted">'+esc(user.email)+'</span></div><label>Grupo<select name="role">'+selectOptions(roleNames,user.role)+'</select></label><button>Salvar acesso</button></form>').join('');
+    return items.map(user=>'<form class="user-row" data-user="'+esc(user.id)+'"><div><strong>'+esc(user.name||user.email)+'</strong><br><span class="muted">'+esc(user.email)+'</span><br><span class="muted">'+esc(restrictionSummary(user))+'</span></div><label>Grupo<select name="role">'+selectOptions(roleNames,user.role)+'</select></label><div class="actions"><button>Salvar acesso</button><button type="button" data-restrict-user="'+esc(user.id)+'">Restringir acesso</button></div></form>').join('');
+  }
+  function restrictionForm(user) {
+    const active=user.restriction;
+    return `<form class="stack" data-restriction="${esc(user.id)}">
+      <p>${esc(user.email)} · ${esc(restrictionSummary(user))}</p>
+      ${active&&user.restrictionReason?'<p class="muted">'+esc(user.restrictionReason)+'</p>':''}
+      <label>Ação<select name="kind">${selectOptions({blocked:'Bloquear',banned:'Banir',...(active?{clear:'Liberar acesso'}:{})},'blocked')}</select></label>
+      <fieldset data-restriction-timing class="stack">
+        <label>Prazo<select name="duration"><option value="24">24 horas</option><option value="1">1 hora</option><option value="168">7 dias</option><option value="720">30 dias</option><option value="custom">Personalizar em horas</option><option value="permanent">Permanente</option></select></label>
+        <label data-restriction-hours hidden>Horas<input name="hours" type="number" min="1" max="87600" step="1" disabled></label>
+        <label>Motivo interno (opcional)<textarea name="reason" rows="2" maxlength="500">${esc(user.restrictionReason)}</textarea></label>
+      </fieldset>
+      <button class="primary">Salvar acesso</button>
+    </form>`;
+  }
+  function dialog(title,body){
+    const modal=content.querySelector('#admin-dialog');
+    modal.innerHTML='<div class="admin-dialog-heading"><h2 id="admin-dialog-title">'+esc(title)+'</h2><button type="button" data-close-dialog aria-label="Fechar janela">Fechar</button></div><p class="message" role="status" data-dialog-message></p>'+body;
+    modal.showModal();
   }
   function permissions(){
     return '<form id="permissions" class="panel stack"><h2>Permissões de Logística</h2><p>O grupo pode consultar pedidos, marcar o preparo e concluir pedidos pagos. Controle abaixo o acesso às configurações da loja.</p>'+
@@ -810,12 +846,12 @@ async function admin() {
         : p.hasOrders
           ? '<p class="muted">Este produto tem pedidos vinculados. Para removê-lo da vitrine, desmarque “Exibir no catálogo”.</p>'
           : '<button type="button" class="remove-product" data-remove-product="'+esc(p.id)+'">Excluir produto</button>';
-      return '<details class="panel admin-record"><summary><strong>'+esc(p.name)+'</strong><span>'+esc(p.brand)+' · '+esc(p.category)+' · '+state+' · '+(p.price===null?'Preço a confirmar':money(priceOf(p)))+'</span></summary>'+
-        (!p.deleted?productForm(p):'')+'<div class="actions admin-record-actions">'+action+'</div></details>';
+      return '<article class="panel admin-record product-admin-card"><div><strong>'+esc(p.name)+'</strong><p class="muted">'+esc(p.brand)+' · '+esc(p.category)+' · '+state+' · '+(p.price===null?'Preço a confirmar':money(priceOf(p)))+'</p></div>'+
+        '<div class="actions admin-record-actions">'+(!p.deleted?'<button type="button" data-edit-product="'+esc(p.id)+'">Editar</button>':'')+action+'</div></article>';
     }).join('');
   }
   const pageSize=12;
-  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',page:1},orders:{q:'',status:'',page:1},coupons:{q:'',status:'',page:1}};
+  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',access:'',page:1},orders:{q:'',status:'',page:1},coupons:{q:'',status:'',page:1}};
   const availableStatus={all:'Incluir a lixeira',active:'Na vitrine',out:'Fora de estoque',hidden:'Ocultos',seasonal:'Sazonais',deleted:'Lixeira'};
   function filters(key) {
     const state=listState[key];
@@ -829,7 +865,7 @@ async function admin() {
     const dropdown=(name,title,first,choices)=>'<label>'+title+'<select data-list-field="'+name+'"><option value="">'+first+'</option>'+selectOptions(choices,state[name])+'</select></label>';
     return '<section class="admin-directory"><div class="admin-filters"><label>'+label+'<input type="search" data-list-field="q" value="'+esc(state.q)+'" placeholder="'+placeholder+'"></label>'+
       dropdown('status',filterLabel,defaultLabel,values)+(key==='products'?dropdown('brand','Marca','Todas as marcas',Object.fromEntries(brands.map(b=>[b,b])))+
-      dropdown('category','Categoria','Todas as categorias',Object.fromEntries(categories.map(c=>[c,c]))):'')+
+      dropdown('category','Categoria','Todas as categorias',Object.fromEntries(categories.map(c=>[c,c]))):'')+(key==='users'?dropdown('access','Acesso','Todos os acessos',{active:'Ativo',blocked:'Bloqueado',banned:'Banido'}):'')+
       '</div><p id="admin-count" class="muted" role="status"></p><div id="admin-results"></div><div id="admin-pagination" class="actions"></div></section>';
   }
   function localList(key,state) {
@@ -839,7 +875,7 @@ async function admin() {
         (!state.status||conditions[state.status](p))&&(!state.brand||p.brand===state.brand)&&(!state.category||p.category===state.category)&&
         searchMatches(state.q,[p.name,p.brand,p.category,p.style,p.id])).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
     }
-    if(key==='users') return data.users.filter(u=>(!state.status||u.role===state.status)&&searchMatches(state.q,[u.name,u.email,u.phone]));
+    if(key==='users') return data.users.filter(u=>(!state.status||u.role===state.status)&&(!state.access||(u.restriction||'active')===state.access)&&searchMatches(state.q,[u.name,u.email,u.phone]));
     return data.coupons.filter(c=>(!state.status||Boolean(c.active)===(state.status==='active'))&&searchMatches(state.q,[c.code]));
   }
   let listRequest=0;
@@ -882,10 +918,10 @@ async function admin() {
     clearTimeout(searchTimer);
     const body=listState[tab]?filters(tab):{settings,permissions,backup}[tab]();
     const forms={
-      products:()=>'<details class="panel"><summary>Adicionar produto</summary>'+productForm()+'</details>',
+      products:()=>'<button type="button" class="primary" data-new-product>Adicionar produto</button>',
       coupons:()=>'<details class="panel"><summary>Criar cupom</summary>'+couponForm()+'</details>'
     };
-    content.innerHTML='<nav aria-label="Administração" class="actions admin-tabs">'+visible.map(id=>'<button data-tab="'+id+'" aria-pressed="'+(id===tab)+'">'+tabs[id]+'</button>').join('')+'<button data-refresh>Atualizar</button></nav><p class="message" role="status">'+esc(message)+'</p>'+(forms[tab]?.()||'')+body;
+    content.innerHTML='<nav aria-label="Administração" class="actions admin-tabs">'+visible.map(id=>'<button data-tab="'+id+'" aria-pressed="'+(id===tab)+'">'+tabs[id]+'</button>').join('')+'<button data-refresh>Atualizar</button></nav><p class="message" role="status">'+esc(message)+'</p>'+(forms[tab]?.()||'')+body+'<dialog id="admin-dialog" aria-labelledby="admin-dialog-title"></dialog>';
     const importForm=content.querySelector('#catalog-import');
     if(importForm) importForm.elements.file.onchange=()=>{
       importForm.dataset.confirmation='';
@@ -914,16 +950,42 @@ async function admin() {
       clearTimeout(searchTimer);
       renderList();
     }
+    const restriction=field.closest('form[data-restriction]');
+    if(restriction && ['kind','duration'].includes(field.name)){
+      const fields=restriction.elements;
+      const clear=fields.kind.value==='clear';
+      if(field.name==='kind'&&!clear) fields.duration.value=fields.kind.value==='banned'?'permanent':'24';
+      const hours=fields.duration.value==='custom'&&!clear;
+      const timing=restriction.querySelector('[data-restriction-timing]');
+      timing.hidden=clear;
+      timing.disabled=clear;
+      restriction.querySelector('[data-restriction-hours]').hidden=!hours;
+      fields.hours.disabled=!hours;
+      fields.hours.required=hours;
+    }
     if(field.matches('[data-coupon] select')) field.form.elements.amount.max=field.value==='percent'?'100':'999999.99';
   };
   async function update(path,payload){
     await api('admin/'+path,'PUT',payload);
     data=await api('admin');
+    content.querySelector('#admin-dialog')?.close();
     draw('Alterações salvas.');
   }
   content.onclick=async e=>{
     const button=e.target.closest('button');
     if(!button) return;
+    if(button.hasAttribute('data-close-dialog')){button.closest('dialog').close();return;}
+    if(button.hasAttribute('data-new-product')){dialog('Adicionar produto',productForm());return;}
+    if(button.dataset.editProduct){
+      const p=data.products.find(item=>item.id===button.dataset.editProduct);
+      if(p&&!p.deleted) dialog('Editar '+p.name,productForm(p));
+      return;
+    }
+    if(button.dataset.restrictUser){
+      const user=data.users.find(item=>item.id===button.dataset.restrictUser);
+      if(user) dialog('Acesso de '+(user.name||user.email),restrictionForm(user));
+      return;
+    }
     if(button.hasAttribute('data-import-confirm')){if(await importFrom(button.form,true)) data=await api('admin');return;}
     if(button.dataset.tab){tab=button.dataset.tab;draw();return;}
     try{
@@ -966,14 +1028,24 @@ async function admin() {
         };
         await update('settings',{scope,...payload[scope]()});
       } else if(form.id==='permissions') await update('permissions',Object.fromEntries(new FormData(form)));
+      else if(form.dataset.restriction){
+        const kind=fields.kind.value;
+        const hours=fields.duration.value==='permanent'?null:Number(fields.duration.value==='custom'?fields.hours.value:fields.duration.value);
+        await update('user-restriction',{id:form.dataset.restriction,kind,hours,reason:fields.reason.value});
+      }
       else if(form.dataset.user) await update('user',{id:form.dataset.user,role:fields.role.value});
       else if(form.hasAttribute('data-coupon')) await update('coupon',{code:fields.code.value,kind:fields.kind.value,amount:amount('amount'),active:fields.active.checked,create:!form.dataset.coupon});
       else await update('product',{specs:lines('specs').map(line=>{
         const separator=line.indexOf(':');
         if(separator<1) throw new Error('Use o formato campo: valor na ficha técnica.');
         return {label:line.slice(0,separator),val:line.slice(separator+1)};
-      }),sensory:lines('sensory'),id:form.dataset.product,name:fields.name.value,brand:fields.brand.value,category:fields.category.value,style:fields.style.value,profile:fields.profile.value,description:fields.description.value,pairings:lines('pairings'),photos:lines('photos'),price:amount('price'),promo:amount('promo'),artwork:fields.artwork.checked,active:fields.active.checked,seasonal:fields.seasonal.checked,inStock:fields.inStock.checked});
-    } catch(error){announce(error.message);submit.disabled=false;}
+      }),sensory:lines('sensory'),id:form.dataset.product,name:fields.name.value,brand:fields.brand.value,category:fields.category.value,style:fields.style.value,profile:fields.profile.value,description:fields.description.value,pairings:lines('pairings'),photos:lines('photos'),price:amount('price'),promo:amount('promo'),artwork:fields.artwork.checked,illustrative:fields.illustrative.checked,active:fields.active.checked,seasonal:fields.seasonal.checked,inStock:fields.inStock.checked});
+    } catch(error){
+      const message=form.closest('dialog')?.querySelector('[data-dialog-message]');
+      if(message) message.textContent=error.message;
+      else announce(error.message);
+      submit.disabled=false;
+    }
   };
   draw();
 }
