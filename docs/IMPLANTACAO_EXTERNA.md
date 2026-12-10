@@ -89,7 +89,7 @@ No **Supabase → Authentication**:
 
 1. Habilite o provedor **Email** e a confirmação de e-mail.
 2. Adicione `https://<domínio-teste>/minha-conta` como URL de retorno autorizada. Se reutilizar o Supabase atual, preserve a configuração da origem que continua em produção durante o teste.
-3. Confirme que o e-mail de cadastro contém um link e que o modelo **Reset Password** contém `{{ .Token }}`. A tela de recuperação da loja recebe esse código numérico.
+3. Confirme que o e-mail de cadastro contém um link e que o modelo **Reset Password** contém `{{ .Token }}`. A tela de recuperação da loja recebe esse código numérico. Para vincular identidades no site de origem, o modelo **Magic Link** deve incluir `{{ .ConfirmationURL }}`. Abra o link de vínculo no navegador onde o ChatGPT está conectado.
 4. Use o SMTP já configurado nesse projeto ou configure outro no projeto de teste. Verifique a chegada e o conteúdo dos dois e-mails.
 5. Na mudança de domínio, autorize também `https://<novo-domínio>/minha-conta` e ajuste a **Site URL** para a origem escolhida.
 

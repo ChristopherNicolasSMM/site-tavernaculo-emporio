@@ -42,7 +42,7 @@ O projeto de autenticação da loja é **Tavernaculo-Emporio**. Para configurar 
 4. Configure o SMTP no Supabase e teste os dois e-mails antes de liberar o acesso por senha aos clientes.
 5. Configure `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` no Worker. Com ambas as variáveis presentes, a interface exibe o acesso por e-mail.
 
-Quem já usa ChatGPT pode vincular um acesso de e-mail confirmado em **Minha conta**. A ligação preserva o ID interno do cadastro e, por consequência, o histórico de pedidos e o grupo de acesso. A verificação de idade usa cookie por 30 dias. A sessão de login por e-mail usa um cookie de autenticação separado.
+Quem já usa ChatGPT pode vincular um acesso de e-mail confirmado em **Minha conta**. O vínculo usa o modelo **Magic Link** com `{{ .ConfirmationURL }}` no Supabase. Abra o link no mesmo navegador e com a mesma conta ChatGPT conectada. O pedido de vínculo é de uso único e expira em 15 minutos. A ligação preserva o ID interno do cadastro e, por consequência, o histórico de pedidos e o grupo de acesso. A verificação de idade usa cookie por 30 dias. A sessão de login por e-mail usa um cookie de autenticação separado.
 
 ## Dados e migrações
 

@@ -114,14 +114,86 @@ async function emailAccount(db,user,create) {
   }
   return id;
 }
+const emailLinkCookie='__Host-tavernaculo-email-link';
+const linkLifetime=900;
+function withEmailLinkCookie(data,id='',status=200) {
+  const response=json(data,status);
+  response.headers.set('Set-Cookie',emailLinkCookie+'='+id+'; Path=/; Max-Age='+(id?linkLifetime:0)+'; Secure; HttpOnly; SameSite=Lax');
+  return response;
+}
+function base64URL(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function startEmailLink(request,env,email) {
+  const actor=await account(request,env,true);
+  requireValue(actor?.login==='chatgpt','Entre com ChatGPT para vincular o acesso.',401);
+  const db=env.DB;
+  const linked=await db.prepare('SELECT provider_id FROM email_identities WHERE account_id=?').bind(actor.id).first();
+  requireValue(!linked,'Esta conta já tem um acesso por e-mail vinculado.',409);
+  const now=Date.now();
+  const verifier=base64URL(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge=base64URL(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+  const id=crypto.randomUUID();
+  await db.prepare('DELETE FROM email_link_requests WHERE expires_at<=?').bind(now).run();
+  const saved=await db.prepare(`INSERT INTO email_link_requests (id,account_id,email,verifier,expires_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(account_id) DO UPDATE SET id=excluded.id,email=excluded.email,verifier=excluded.verifier,expires_at=excluded.expires_at
+    WHERE email_link_requests.expires_at<=?`)
+    .bind(id,actor.id,email,verifier,now+linkLifetime*1000,now+(linkLifetime-60)*1000).run();
+  requireValue(saved.meta.changes===1,'Aguarde um minuto antes de pedir outro link.',429);
+  const callback=new URL('/minha-conta',request.url).href;
+  let result;
+  try {
+    result=await supabaseAuth(env,'otp?redirect_to='+encodeURIComponent(callback),{
+      body:{email,create_user:false,code_challenge:challenge,code_challenge_method:'s256'}
+    });
+  } catch {
+    await db.prepare('DELETE FROM email_link_requests WHERE id=?').bind(id).run();
+    return withEmailLinkCookie({error:'O envio do link está temporariamente indisponível.'},'',503);
+  }
+  if(result.status>=400){
+    await db.prepare('DELETE FROM email_link_requests WHERE id=?').bind(id).run();
+    if(result.status===429) return withEmailLinkCookie({error:'Aguarde antes de pedir outro link.'},'',429);
+    if(result.status>=500) return withEmailLinkCookie({error:'O envio do link está temporariamente indisponível.'},'',503);
+    return withEmailLinkCookie({error:'Crie o acesso por e-mail, confirme o cadastro e tente novamente.'},'',400);
+  }
+  return withEmailLinkCookie({ok:true},id);
+}
+async function finishEmailLink(request,env,value) {
+  const actor=await account(request,env);
+  requireValue(actor?.login==='chatgpt','Abra o link no navegador em que você entrou com ChatGPT.',401);
+  const id=(request.headers.get('Cookie')||'').split(';').map(c=>c.trim()).find(c=>c.startsWith(emailLinkCookie+'='))?.slice(emailLinkCookie.length+1);
+  const code=clean(value.code,180);
+  requireValue(id&&code,'O pedido de vínculo expirou. Solicite outro link.',400);
+  const db=env.DB;
+  const pending=await db.prepare('DELETE FROM email_link_requests WHERE id=? AND account_id=? AND expires_at>? RETURNING email,verifier')
+    .bind(id,actor.id,Date.now()).first();
+  requireValue(pending,'O pedido de vínculo expirou ou pertence a outra conta. Solicite outro link.',400);
+  const result=await supabaseAuth(env,'token?grant_type=pkce',{body:{auth_code:code,code_verifier:pending.verifier}});
+  const verified=result.status===200?await verifiedEmailUser(env,result.data?.access_token):null;
+  if(!verified || verified.email.toLowerCase()!==pending.email) return withEmailLinkCookie({error:'O link é inválido ou expirou. Solicite outro.'},'',400);
+  await db.prepare(`INSERT INTO email_identities (provider_id,account_id)
+    SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id=?)
+    AND NOT EXISTS (SELECT 1 FROM account_restrictions WHERE account_id=? AND (expires_at IS NULL OR expires_at>?))
+    ON CONFLICT DO NOTHING`)
+    .bind(verified.id,actor.id,'supabase:'+verified.id,actor.id,Date.now()).run();
+  const linked=await db.prepare('SELECT account_id FROM email_identities WHERE provider_id=?').bind(verified.id).first();
+  if(linked?.account_id!==actor.id) return withEmailLinkCookie({error:'Este acesso já pertence a outro cadastro ou sua conta já tem um e-mail vinculado.'},'',409);
+  return withEmailLinkCookie({ok:true});
+}
 async function emailAuthAPI(request,env,path,method) {
   requireValue(method==='POST','Método indisponível.',405);
   const action=path.slice('/api/email-auth/'.length);
   const data=await readBody(request);
-  if(action==='logout') return withAuthCookie({ok:true});
+  if(action==='logout') {
+    const response=withAuthCookie({ok:true});
+    response.headers.append('Set-Cookie',emailLinkCookie+'=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
+    return response;
+  }
   requireValue(passwordLoginReady(env),'O acesso por e-mail ainda está em preparação.',503);
+  if(action==='link-complete') return finishEmailLink(request,env,data);
   const email=clean(data.email,254).toLowerCase();
   requireValue(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'Informe um endereço de e-mail válido.');
+  if(action==='link-request') return startEmailLink(request,env,email);
   const password=typeof data.password==='string'?data.password:'';
   const origin=new URL(request.url).origin;
   if(action==='signup' || action==='recover') {
@@ -142,24 +214,13 @@ async function emailAuthAPI(request,env,path,method) {
     requireValue(updated.status===200,'Não foi possível salvar a senha. Solicite outro código.',400);
     return withAuthCookie({ok:true});
   }
-  requireValue(action==='login' || action==='link','Página não encontrada.',404);
+  requireValue(action==='login','Página não encontrada.',404);
   requireValue(password.length>0&&password.length<=128,'Informe sua senha.');
   const result=await supabaseAuth(env,'token?grant_type=password',{body:{email,password}});
   requireValue(result.status!==429,'Aguarde antes de tentar entrar novamente.',429);
   const token=result.data?.access_token;
   const verified=result.status===200 && token ? await verifiedEmailUser(env,token) : null;
   requireValue(verified,'E-mail ou senha inválidos. Confirme seu e-mail antes de entrar.',401);
-  if(action==='link') {
-    const chatId=clean(request.headers.get('oai-authenticated-user-id'),250);
-    requireValue(chatId,'Entre com ChatGPT para vincular o acesso.',401);
-    const user=await account(request,env,true);
-    requireValue(user?.id===chatId,'Abra sua conta do ChatGPT antes de vincular o acesso.',401);
-    const result=await env.DB.prepare("INSERT INTO email_identities (provider_id,account_id) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE id=?) ON CONFLICT DO NOTHING")
-      .bind(verified.id,chatId,'supabase:'+verified.id).run();
-    const linked=await env.DB.prepare('SELECT account_id FROM email_identities WHERE provider_id=?').bind(verified.id).first();
-    requireValue(result.meta.changes===1 || linked?.account_id===chatId,'Este acesso já pertence a outro cadastro ou sua conta já possui um e-mail vinculado.',409);
-    return json({ok:true});
-  }
   const id=await emailAccount(env.DB,verified,true);
   const row=await env.DB.prepare('SELECT id FROM accounts WHERE id=?').bind(id).first();
   requireValue(row,'Já existe um cadastro com esse e-mail. Entre com ChatGPT e vincule em Minha conta.',409);

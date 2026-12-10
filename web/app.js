@@ -580,7 +580,7 @@ const authForms = {
   signup:['Criar acesso por e-mail','Criar acesso','new-password'],
   recover:['Recuperar senha','Enviar código',''],
   reset:['Alterar senha','Salvar nova senha','new-password'],
-  link:['Vincular e-mail e senha','Vincular acesso','current-password']
+  'link-request':['Vincular e-mail','Enviar link de confirmação','']
 };
 function emailForm(action,email='') {
   const [title,label,autocomplete]=authForms[action];
@@ -604,7 +604,8 @@ function setupEmailForms(container) {
     submit.disabled=true;
     try {
       await api('email-auth/'+action,'POST',fields);
-      if(action==='login'||action==='link'){location.assign('/minha-conta');return;}
+      if(action==='login'){location.assign('/minha-conta');return;}
+      if(action==='link-request') message.textContent='Confira seu e-mail e abra o link neste mesmo navegador, com o ChatGPT conectado. O pedido expira em 15 minutos.';
       if(action==='recover'){
         form.outerHTML=emailForm('reset',fields.email);
         container.querySelector('form[data-email-auth="reset"] .message').textContent='Se o e-mail estiver cadastrado, você receberá um código.';
@@ -638,6 +639,16 @@ function emailEntry() {
   setupEmailForms(container);
 }
 async function myAccount() {
+  const params=new URLSearchParams(location.search);
+  const code=params.get('code');
+  let linkFeedback='';
+  if(code){
+    history.replaceState(null,'',location.pathname);
+    try {
+      await api('email-auth/link-complete','POST',{code});
+      linkFeedback='O login por e-mail foi vinculado a esta conta.';
+    } catch(error){linkFeedback=error.message;}
+  }
   let data;
   try { data=await api('account'); }
   catch(error){
@@ -652,12 +663,13 @@ async function myAccount() {
     return;
   }
   const user=data.user;
-  if (!user && data.emailLogin) return emailEntry();
+  if (!user && data.emailLogin){emailEntry();if(linkFeedback) announce(linkFeedback);return;}
   if (!user) return page('<h1>Minha conta</h1><section class="panel account-entry"><h2>Entre ou crie seu cadastro</h2><p>Use sua conta ChatGPT para acessar o Tavernáculo, salvar seus dados e acompanhar seus pedidos. Seu cadastro é criado no primeiro acesso.</p>'+signIn('/minha-conta')+'</section>');
   const profile=user.profile;
   const staff=user.role!=='cliente';
   page(`
     <h1>Minha conta</h1>
+    ${linkFeedback?'<p class="message" role="status">'+esc(linkFeedback)+'</p>':''}
     <div class="account-actions actions">${staff?'<a class="button primary" href="/admin">Administração</a>':''}<button type="button" id="account-logout">Sair da conta</button></div>
     <div class="row account-layout">
       <section class="panel"><h2>Meus pedidos</h2>${accountOrders(data.orders,data.statuses)}</section>
@@ -671,7 +683,7 @@ async function myAccount() {
         </form>
       </section>
     </div>
-    ${data.emailLogin&&user.login==='chatgpt'?'<section id="account-email" class="panel stack">'+(data.linked?'<h2>Acesso por e-mail</h2><p>O login por e-mail está vinculado a esta conta.</p>':'<p>Se você já confirmou o seu cadastro por e-mail, vincule abaixo. <a href="/minha-conta?ativar-email=1">Criar meu acesso por e-mail</a>.</p>'+emailForm(new URLSearchParams(location.search).get('ativar-email')==='1'?'signup':'link',user.email))+'</section>':''}
+    ${data.emailLogin&&user.login==='chatgpt'?'<section id="account-email" class="panel stack">'+(data.linked?'<h2>Acesso por e-mail</h2><p>O login por e-mail está vinculado a esta conta.</p>':'<p>Crie e confirme seu acesso por e-mail uma vez. Depois, solicite o link que associa esse acesso à sua conta atual. <a href="/minha-conta?ativar-email=1">Criar meu acesso por e-mail</a>.</p>'+emailForm(new URLSearchParams(location.search).get('ativar-email')==='1'?'signup':'link-request',user.email))+'</section>':''}
     ${data.firstAdmin?'<details class="panel"><summary>Ativar primeira conta administrativa</summary><form id="bootstrap" class="stack"><label>Chave administrativa inicial<input name="key" type="password" required autocomplete="off"></label><button class="primary">Ativar administração</button><p class="message" role="status"></p></form></details>':''}`);
   const emailSection=main.querySelector('#account-email');
   if(emailSection) setupEmailForms(emailSection);
