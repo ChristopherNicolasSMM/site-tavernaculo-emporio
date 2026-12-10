@@ -175,13 +175,94 @@ function shop() {
 function page(content) {
   main.innerHTML='<div class="wrap page"><a class="crumb" href="/#catalogo">‹ Catálogo</a>'+content+'</div>';
 }
+const brandPages = [
+  {
+    slug:'brasiliano', name:'Brasiliano', kind:'Cervejaria artesanal',
+    image:'/media/bg-brasiliano', title:'Cerveja feita de raízes',
+    intro:'Uma cervejaria de Ribeirão Preto que explora ingredientes brasileiros e os sabores de diferentes regiões do país.',
+    sections:[
+      ['Ingredientes com origem','O Saaz brasileiro da Sussuarana, a mandioca que inspira a Capibeer e a dupla de maracujá e pitaya da Maracutaya mostram caminhos diferentes para traduzir o Brasil no copo.'],
+      ['Da cerveja à mesa','A linha vai de uma lager leve e seca a cervejas frutadas e de fermentação mista. Milho, peixes, queijos e petiscos regionais entram nas sugestões de harmonização de cada rótulo.']
+    ]
+  },
+  {
+    slug:'valirian', name:'Valirian', kind:'Nanocervejaria artesanal',
+    image:'/media/bg-valirian', title:'Fermento & Honra',
+    intro:'Cervejas artesanais de lotes limitados, com técnica cervejeira e rótulos inspirados em fantasia, RPG de mesa e tavernas medievais.',
+    sections:[
+      ['Da Molino à Valirian','A história começa em 2014 com a Cervejaria Molino, que encerrou suas atividades em 2020. Em 2023, a Valirian retomou essa trajetória como nanocervejaria, dando a cada receita um estilo e uma história próprios.'],
+      ['A técnica e a história de cada rótulo','Maltes selecionados, água ajustada e fermentação controlada fazem parte do processo da marca. Nomes como Sangue de Druida, Guarda Real e Juramento do Aventureiro dão identidade a estilos cervejeiros distintos.']
+    ]
+  },
+  {
+    slug:'s2m-bebidas', name:'S2M Bebidas', kind:'Bebidas artesanais',
+    image:'/media/bg-s2m', title:'Frutas, mel e fermentação',
+    intro:'Uma marca com bebidas que vão do hidromel e da cidra aos vinhos de fruta, refrigerantes artesanais e bitters.',
+    sections:[
+      ['Além da cerveja','Pera, tamarindo e mel dão origem a bebidas com diferentes níveis de acidez, dulçor e intensidade. Os refrigerantes artesanais e os bitters ampliam as opções à mesa e nos coquetéis.']
+    ]
+  },
+  {
+    slug:'tavernaculo', name:'Tavernáculo', kind:'Empório e produtos autorais',
+    image:'/media/bg-tavernaculo', title:'Onde o rústico é sagrado',
+    intro:'Um empório de bebidas artesanais e petiscos que levam os sabores da taverna para a mesa de casa.',
+    sections:[
+      ['Petiscos da casa','O Bolinho de Malte Defumado aproveita o bagaço da brassagem. A linha de congelados inclui também mandioca com carne seca, rabada com milho e linguiça com queijo meia cura.']
+    ]
+  }
+];
+function brandURL(name) {
+  const brand=brandPages.find(entry=>entry.name===name);
+  return brand ? '/marcas/'+brand.slug : '/marcas';
+}
+function brandsPage(slug) {
+  document.querySelector('header a[href="/marcas"]').setAttribute('aria-current','page');
+  if(slug===undefined) {
+    document.title='Marcas | Tavernáculo';
+    main.innerHTML=`
+      <section class="wrap section brands-directory">
+        <h1>Marcas do empório</h1>
+        <p>Conheça as cervejarias, as bebidas artesanais e os petiscos da casa.</p>
+        <div class="brand-grid">${brandPages.map(brand=>`
+          <article class="brand-tile">
+            <a href="${brandURL(brand.name)}" class="brand-image" aria-label="Conhecer ${esc(brand.name)}">
+              <img src="${brand.image}" alt="" loading="lazy">
+            </a>
+            <div class="brand-tile-content"><p class="eyebrow">${esc(brand.kind)}</p><h2>${esc(brand.name)}</h2><p>${esc(brand.intro)}</p>
+              <a class="button" href="${brandURL(brand.name)}">Conhecer ${esc(brand.name)}</a>
+            </div>
+          </article>`).join('')}</div>
+      </section>`;
+    return;
+  }
+  const brand=brandPages.find(entry=>entry.slug===slug);
+  if(!brand) {
+    main.innerHTML='<section class="wrap section"><h1>Marca indisponível</h1><a class="button" href="/marcas">Ver todas as marcas</a></section>';
+    return;
+  }
+  document.title=brand.name+' | Tavernáculo';
+  const items=store.products.filter(p=>p.brand===brand.name);
+  main.innerHTML=`
+    <section class="brand-hero"><img src="${brand.image}" alt="" fetchpriority="high">
+      <div class="wrap brand-hero-content"><a class="crumb" href="/marcas">‹ Todas as marcas</a>
+        <p class="kicker">${esc(brand.kind)}</p><h1>${esc(brand.name)}</h1>
+        <p class="brand-heading">${esc(brand.title)}</p><p>${esc(brand.intro)}</p>
+        ${items.length?'<a class="button primary" href="#produtos-da-marca">Ver produtos</a>':''}
+      </div>
+    </section>
+    <div class="wrap section">
+      <div class="brand-story">${brand.sections.map(([title,body])=>`<section><h2>${esc(title)}</h2><p>${esc(body)}</p></section>`).join('')}</div>
+      <section id="produtos-da-marca"><h2>Produtos no catálogo</h2><div class="grid">${cards(items)}</div></section>
+    </div>`;
+  if(location.hash==='#produtos-da-marca') main.querySelector('#produtos-da-marca').scrollIntoView();
+}
 function product(id) {
   const p=store.products.find(p=>p.id===id);
   if(!p) return page('<h1>Produto indisponível</h1>');
   const bg=store.backgrounds[p.brand];
   main.classList.add('product-page');
   if(bg) main.style.setProperty('--back','url('+JSON.stringify(bg)+')');
-  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker">'+esc(p.brand)+'</p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div><p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
+  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div><p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
   let index=0;
   function slide(step){
     index=(index+step+p.photos.length)%p.photos.length;
@@ -715,7 +796,9 @@ async function initialize() {
     if(path==='/admin') return await admin();
     if(path==='/minha-conta') return await myAccount();
     store=await api('catalog');
-    if(path==='/mapa') map();
+    if(path==='/marcas') brandsPage();
+    else if(path.startsWith('/marcas/')) brandsPage(path.slice(8));
+    else if(path==='/mapa') map();
     else if(path==='/sacola') bag((await api('account?summary=1')).user);
     else if(path.startsWith('/produto/')) product(decodeURIComponent(path.slice(9)));
     else shop();
