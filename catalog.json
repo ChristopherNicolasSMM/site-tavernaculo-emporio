@@ -546,6 +546,27 @@
     "sensory": []
   },
   {
+    "id": "sequito-carvalho",
+    "name": "Séquito Carvalho",
+    "brand": "S2M Bebidas",
+    "category": "Outras bebidas",
+    "style": "Cachaça envelhecida em carvalho · Blend",
+    "description": "Cachaça blend da S2M Bebidas, envelhecida em carvalho. Uma opção para acompanhar queijos curados, carnes tostadas e sobremesas com chocolate amargo.",
+    "profile": "Amadeirada",
+    "pairings": [
+      "Queijos curados",
+      "Carnes grelhadas",
+      "Chocolate amargo"
+    ],
+    "specs": [
+      {
+        "label": "Madeira",
+        "val": "Carvalho"
+      }
+    ],
+    "sensory": []
+  },
+  {
     "id": "bolinho-de-malte-defumado",
     "name": "Bolinho de Malte Defumado",
     "brand": "Tavernáculo",
