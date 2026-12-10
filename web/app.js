@@ -38,7 +38,7 @@ const productURL = p => '/produto/'+encodeURIComponent(p.id);
 function visual(p,index=0) {
   return '<div class="visual" style="--tone:'+tones[p.brand]+'">'+
     (p.photos[index]?'<img src="'+esc(p.photos[index])+'" alt="'+esc(p.name)+' — foto '+(index+1)+'" loading="lazy">'+(p.artwork?'<span>Arte do rótulo</span>':''):
-    '<div class="bottle" aria-hidden="true"><b>✦</b></div><span>Foto em breve</span>')+'</div>';
+    (['Cervejas','Outras bebidas'].includes(p.category)?'<div class="bottle" aria-hidden="true"><b>✦</b></div>':'')+'<span>Foto em breve</span>')+'</div>';
 }
 function card(p) {
   return '<article class="card"><a href="'+productURL(p)+'" aria-label="Ver '+esc(p.name)+'">'+visual(p)+'</a><div class="card-body"><p class="eyebrow">'+esc(p.brand)+'</p><h3><a href="'+productURL(p)+'">'+esc(p.name)+'</a></h3><p class="muted">'+esc(p.style||p.category)+'</p><p class="description">'+esc(p.description)+'</p><div class="card-price">'+price(p)+'</div><div class="card-actions"><a class="button" href="'+productURL(p)+'">Ver detalhes</a>'+(p.price===null?'':'<button class="primary" data-add="'+esc(p.id)+'">Adicionar</button>')+'</div></div></article>';
@@ -65,7 +65,7 @@ function shop() {
   main.innerHTML = `
     <section class="hero"><div class="wrap">
       <p class="kicker">Cervejas e bebidas artesanais</p><h1>A vitrine do<br>Tavernáculo</h1>
-      <p>Explore cervejas e bebidas artesanais de diferentes marcas. Encontre a próxima harmonização para a sua mesa.</p>
+      <p>Explore bebidas artesanais de diferentes marcas e os petiscos congelados do Tavernáculo. Encontre a próxima harmonização para a sua mesa.</p>
       <div class="actions"><a class="button primary" href="#catalogo">Ver catálogo</a><a class="button" href="/mapa">Explorar mapa de sabores</a></div>
     </div></section>
     <section id="catalogo" class="wrap section">

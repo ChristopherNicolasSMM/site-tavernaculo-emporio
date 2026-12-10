@@ -501,5 +501,69 @@
     ],
     "specs": [],
     "sensory": []
+  },
+  {
+    "id": "bolinho-de-malte-defumado",
+    "name": "Bolinho de Malte Defumado",
+    "brand": "Tavernáculo",
+    "category": "Gastronomia",
+    "style": "Petisco congelado",
+    "description": "Receita autoral do Tavernáculo com bagaço de malte da brassagem, grãos visíveis e um toque defumado.",
+    "profile": "Malte e defumado",
+    "pairings": [
+      "Lager clara",
+      "Irish Red Ale"
+    ],
+    "specs": [
+      {
+        "label": "Embalagem",
+        "val": "10 unidades"
+      }
+    ],
+    "sensory": []
+  },
+  {
+    "id": "bolinho-de-mandioca-com-carne-seca",
+    "name": "Bolinho de Mandioca com Carne Seca",
+    "brand": "Tavernáculo",
+    "category": "Gastronomia",
+    "style": "Petisco congelado",
+    "description": "Bolinho de mandioca com carne seca desfiada, manteiga de garrafa, pimenta-de-cheiro e coentro.",
+    "profile": "Mandioca e carne seca",
+    "pairings": [
+      "Lager clara",
+      "Kentucky Common"
+    ],
+    "specs": [
+      {
+        "label": "Embalagem",
+        "val": "10 unidades"
+      }
+    ],
+    "sensory": []
+  },
+  {
+    "id": "degustacao-da-taverna",
+    "name": "Degustação da Taverna",
+    "brand": "Tavernáculo",
+    "category": "Gastronomia",
+    "style": "Petisco congelado",
+    "description": "Caixa mista com 5 bolinhos de malte defumado e 5 bolinhos de mandioca com carne seca.",
+    "profile": "Dois sabores",
+    "pairings": [
+      "Best Bitter",
+      "Lager clara"
+    ],
+    "specs": [
+      {
+        "label": "Embalagem",
+        "val": "10 unidades"
+      },
+      {
+        "label": "Sabores",
+        "val": "5 de cada"
+      }
+    ],
+    "sensory": []
   }
 ]
