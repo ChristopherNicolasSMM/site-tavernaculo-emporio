@@ -578,28 +578,39 @@ function accountOrders(orders,statuses) {
 const authForms = {
   login:['Entrar com e-mail','Entrar','current-password'],
   signup:['Criar acesso por e-mail','Criar acesso','new-password'],
-  recover:['Recuperar senha','Enviar código',''],
+  recover:['Recuperar senha','Enviar e-mail de recuperação',''],
   reset:['Alterar senha','Salvar nova senha','new-password'],
+  'reset-link':['Alterar senha','Salvar nova senha','new-password'],
   'link-request':['Vincular e-mail','Enviar link de confirmação','']
 };
-function emailForm(action,email='') {
+function emailForm(action,email='',code='') {
   const [title,label,autocomplete]=authForms[action];
   return `<form class="stack" data-email-auth="${action}">
     <h2>${title}</h2>
     <label>E-mail<input name="email" type="email" autocomplete="email" maxlength="254" value="${esc(email)}" required></label>
     ${action==='reset'?'<label>Código recebido<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6,10}" required></label>':''}
-    ${autocomplete?'<label>Senha<input name="password" type="password" autocomplete="'+autocomplete+'" '+(autocomplete==='new-password'?'minlength="10" ':'')+'maxlength="128" required></label>':''}
-    <button class="primary">${label}</button><p class="message" role="status"></p>
+    ${action==='reset-link'?'<input type="hidden" name="code" value="'+esc(code)+'">':''}
+    ${autocomplete?'<label>Senha<input name="password" type="password" autocomplete="'+autocomplete+'" '+(autocomplete==='new-password'?'minlength="10" ':'')+'maxlength="128" required></label><div><button type="button" data-toggle-password aria-pressed="false">Mostrar senha</button></div>':''}
+    <button type="submit" class="primary">${label}</button><p class="message" role="status"></p>
   </form>`;
 }
 function setupEmailForms(container) {
+  container.addEventListener('click',event=>{
+    const button=event.target.closest('[data-toggle-password]');
+    if(!button) return;
+    const password=button.form.elements.password;
+    const show=password.type==='password';
+    password.type=show?'text':'password';
+    button.textContent=show?'Ocultar senha':'Mostrar senha';
+    button.setAttribute('aria-pressed',String(show));
+  });
   container.addEventListener('submit',async event=>{
     const form=event.target.closest('form[data-email-auth]');
     if(!form) return;
     event.preventDefault();
     const action=form.dataset.emailAuth;
     const fields=Object.fromEntries(new FormData(form));
-    const submit=form.querySelector('button');
+    const submit=form.querySelector('button[type=submit]');
     const message=form.querySelector('.message');
     submit.disabled=true;
     try {
@@ -608,11 +619,11 @@ function setupEmailForms(container) {
       if(action==='link-request') message.textContent='Confira seu e-mail e abra o link neste mesmo navegador, com o ChatGPT conectado. O pedido expira em 15 minutos.';
       if(action==='recover'){
         form.outerHTML=emailForm('reset',fields.email);
-        container.querySelector('form[data-email-auth="reset"] .message').textContent='Se o e-mail estiver cadastrado, você receberá um código.';
+        container.querySelector('form[data-email-auth="reset"] .message').textContent='Se o e-mail estiver cadastrado, abra o link recebido no mesmo navegador ou digite o código, se o e-mail incluir um.';
         return;
       }
       if(action==='signup') message.textContent='Confira seu e-mail para confirmar o cadastro. Depois, volte para entrar ou vincular o acesso.';
-      if(action==='reset') {
+      if(action==='reset'||action==='reset-link') {
         form.outerHTML=emailForm('login',fields.email);
         container.querySelector('form[data-email-auth="login"] .message').textContent='Senha atualizada. Entre com sua nova senha.';
       }
@@ -620,7 +631,7 @@ function setupEmailForms(container) {
     finally{submit.disabled=false;}
   });
 }
-function emailEntry() {
+function emailEntry(initialMode) {
   const params=new URLSearchParams(location.search);
   if(location.hash.includes('access_token=')||location.hash.includes('error=')) history.replaceState(null,'',location.pathname+location.search);
   page('<h1>Minha conta</h1><section class="panel account-entry" id="email-entry"><div class="actions"><button data-mode="login">Entrar</button><button data-mode="signup">Criar conta</button><button data-mode="recover">Esqueci minha senha</button></div><div class="email-fields"></div><p>Já usou o login do ChatGPT neste site? Entre por ele para vincular seu acesso por e-mail.</p>'+signIn('/minha-conta')+'</section>');
@@ -635,12 +646,23 @@ function emailEntry() {
     const button=event.target.closest('[data-mode]');
     if(button) show(button.dataset.mode);
   };
-  show(params.get('cadastro')==='1'?'signup':'login');
+  show(initialMode??(params.get('modo')==='recuperar'?'recover':params.get('cadastro')==='1'?'signup':'login'));
   setupEmailForms(container);
 }
 async function myAccount() {
   const params=new URLSearchParams(location.search);
   const code=params.get('code');
+  if(params.get('recuperar')==='1'){
+    history.replaceState(null,'',location.pathname);
+    if(code){
+      page('<h1>Minha conta</h1><section class="panel account-entry" id="email-reset">'+emailForm('reset-link','',code)+'<p><a href="/minha-conta?modo=recuperar">Solicitar outro link</a></p></section>');
+      setupEmailForms(main.querySelector('#email-reset'));
+    } else {
+      emailEntry('recover');
+      announce('O link de recuperação é inválido ou expirou. Solicite outro.');
+    }
+    return;
+  }
   let linkFeedback='';
   if(code){
     history.replaceState(null,'',location.pathname);
@@ -1025,7 +1047,7 @@ async function admin() {
     e.preventDefault();
     const form=e.target;
     if(form.id==='catalog-import'){await importFrom(form);return;}
-    const submit=form.querySelector('button');
+    const submit=form.querySelector('button[type=submit]');
     submit.disabled=true;
     const fields=form.elements;
     const amount=name=>fields[name].value===''?null:Math.round(Number(fields[name].value)*100);

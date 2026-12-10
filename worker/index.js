@@ -82,8 +82,16 @@ async function writeSetting(db, id, value) {
 }
 const sessionCookie='__Host-tavernaculo-session';
 const passwordLoginReady=env=>Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
+function readCookie(request,name) {
+  return (request.headers.get('Cookie')||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(name+'='))?.slice(name.length+1);
+}
 function authCookie(request) {
-  return (request.headers.get('Cookie')||'').split(';').map(value=>value.trim()).find(value=>value.startsWith(sessionCookie+'='))?.slice(sessionCookie.length+1);
+  return readCookie(request,sessionCookie);
+}
+const recoveryCookie='__Host-tavernaculo-recovery';
+function setRecoveryCookie(response,verifier='') {
+  response.headers.append('Set-Cookie',recoveryCookie+'='+verifier+'; Path=/; Max-Age='+(verifier?900:0)+'; Secure; HttpOnly; SameSite=Lax');
+  return response;
 }
 function withAuthCookie(data, token='', seconds=0) {
   const response=json(data);
@@ -199,20 +207,37 @@ async function emailAuthAPI(request,env,path,method) {
   if(action==='signup' || action==='recover') {
     const signup=action==='signup';
     if(signup) requireValue(password.length>=10&&password.length<=128,'Use uma senha de 10 a 128 caracteres.');
-    const target='?redirect_to='+encodeURIComponent(origin+'/minha-conta');
-    const result=await supabaseAuth(env,(signup?'signup':'recover')+target,{body:signup?{email,password}:{email}});
+    const callback=new URL('/minha-conta',origin);
+    const verifier=signup?'':base64URL(crypto.getRandomValues(new Uint8Array(32)));
+    const body=signup?{email,password}:{email};
+    if(verifier) {
+      callback.searchParams.set('recuperar','1');
+      body.code_challenge=base64URL(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+      body.code_challenge_method='s256';
+    }
+    const result=await supabaseAuth(env,action+'?redirect_to='+encodeURIComponent(callback.href),{body});
     requireValue(result.status!==429,'Aguarde antes de solicitar outro e-mail.',429);
     requireValue(result.status<500,'O envio de e-mail está temporariamente indisponível.',503);
-    return json({ok:true});
+    const response=json({ok:true});
+    return verifier?setRecoveryCookie(response,verifier):response;
   }
-  if(action==='reset') {
+  if(action==='reset' || action==='reset-link') {
     requireValue(password.length>=10&&password.length<=128,'Use uma senha de 10 a 128 caracteres.');
-    requireValue(/^\d{6,10}$/.test(data.code),'Informe o código recebido.');
-    const result=await supabaseAuth(env,'verify',{body:{email,token:data.code,type:'recovery'}});
+    let result;
+    if(action==='reset-link') {
+      const verifier=readCookie(request,recoveryCookie);
+      const code=clean(data.code,180);
+      requireValue(verifier&&code,'Abra o link no mesmo navegador em que solicitou a recuperação ou peça um novo link.');
+      result=await supabaseAuth(env,'token?grant_type=pkce',{body:{auth_code:code,code_verifier:verifier}});
+      requireValue(result.status===200&&result.data?.user?.email?.toLowerCase()===email,'O link expirou ou o e-mail não corresponde. Solicite um novo link.');
+    } else {
+      requireValue(/^\d{6,10}$/.test(data.code),'Informe o código recebido.');
+      result=await supabaseAuth(env,'verify',{body:{email,token:data.code,type:'recovery'}});
+    }
     requireValue(result.status===200&&result.data?.access_token,'O código é inválido ou expirou.',400);
     const updated=await supabaseAuth(env,'user',{method:'PUT',token:result.data.access_token,body:{password}});
-    requireValue(updated.status===200,'Não foi possível salvar a senha. Solicite outro código.',400);
-    return withAuthCookie({ok:true});
+    requireValue(updated.status===200,updated.data?.code==='same_password'?'Escolha uma senha diferente e solicite um novo link.':'Não foi possível salvar a senha. Solicite outro link ou código.',400);
+    return setRecoveryCookie(withAuthCookie({ok:true}));
   }
   requireValue(action==='login','Página não encontrada.',404);
   requireValue(password.length>0&&password.length<=128,'Informe sua senha.');
@@ -220,7 +245,8 @@ async function emailAuthAPI(request,env,path,method) {
   requireValue(result.status!==429,'Aguarde antes de tentar entrar novamente.',429);
   const token=result.data?.access_token;
   const verified=result.status===200 && token ? await verifiedEmailUser(env,token) : null;
-  requireValue(verified,'E-mail ou senha inválidos. Confirme seu e-mail antes de entrar.',401);
+  requireValue(result.status<500,'O login por e-mail está temporariamente indisponível.',503);
+  requireValue(verified,'E-mail ou senha inválidos. Use “Esqueci minha senha” para redefinir o acesso.',401);
   const id=await emailAccount(env.DB,verified,true);
   const row=await env.DB.prepare('SELECT id FROM accounts WHERE id=?').bind(id).first();
   requireValue(row,'Já existe um cadastro com esse e-mail. Entre com ChatGPT e vincule em Minha conta.',409);
