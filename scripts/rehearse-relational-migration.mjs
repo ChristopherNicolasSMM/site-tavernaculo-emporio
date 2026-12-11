@@ -1,0 +1,20 @@
+import { readFileSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const read = path => readFileSync(new URL(path, root), 'utf8');
+const catalog = JSON.parse(read('catalog.json'));
+if (!Array.isArray(catalog) || !catalog.length) throw new Error('Catálogo base inválido.');
+const rows = catalog.map(product => ({
+  id: product.id,
+  data: { photos: [], ...product, price: null, promo: null, active: true }
+}));
+const payload = Buffer.from(JSON.stringify(rows)).toString('base64');
+
+console.log([
+  'BEGIN ISOLATION LEVEL REPEATABLE READ;',
+  "SET LOCAL lock_timeout = '3s';",
+  'CREATE TEMP TABLE catalog_seed (id text PRIMARY KEY, data jsonb NOT NULL) ON COMMIT DROP;',
+  `INSERT INTO catalog_seed SELECT id, data FROM jsonb_populate_recordset(NULL::catalog_seed, convert_from(decode('${payload}', 'base64'), 'UTF8')::jsonb);`,
+  ...['01-schema.sql', '02-copy.sql', '03-verify.sql'].map(file => read('supabase/relational/' + file)),
+  'ROLLBACK;'
+].join('\n'));
