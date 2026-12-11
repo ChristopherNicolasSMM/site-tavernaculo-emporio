@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 
+const relational=process.argv.includes('--relational-reads');
+const functionName=relational?'tavernaculo_relational_database':'tavernaculo_database';
 const source=readFileSync('worker/index.js','utf8');
 const ast=parse(source,{ecmaVersion:'latest',sourceType:'module'});
 const hash=sql=>createHash('sha256').update(sql).digest('hex');
@@ -61,7 +63,16 @@ function postgres(sql) {
     .replace(/\) WHERE id=\?\)/g,') AS linked_products WHERE id=?)');
 }
 const statements=[...queries].sort().map(sql=>{
-  const translated=postgres(sql);
+  let translated=postgres(sql);
+  if(relational){
+    if(sql==='SELECT id, data FROM products'){
+      translated='SELECT id, data FROM tavernaculo_next.catalog_api';
+    } else if(sql===ordered){
+      translated='SELECT DISTINCT product_id AS id FROM tavernaculo_next.order_items';
+    } else if(/^SELECT (?:id,data,status,created_at|id,status,created_at,data|data,account_id|status|COUNT\(\*\) AS total) FROM orders(?: |$)/.test(sql)){
+      translated=translated.replace(' FROM orders',' FROM tavernaculo_next.orders_api');
+    }
+  }
   if(/json_extract|json_each|json_type|json_remove|json_set|\binstr\(/.test(translated)) throw new Error('SQL SQLite sem tradução.');
   const read=/^\s*SELECT\b/i.test(translated);
   const returning=/\bRETURNING\b/i.test(translated);
@@ -76,7 +87,7 @@ const cases=statements.map(({id,read,returning,argc,command})=>
         expected := ${argc}; read_only := ${read}; returns_rows := ${returning};
         statement := $query$${command}$query$;`).join('\n');
 const gateway=`-- Gerado por scripts/generate-postgres-gateway.mjs.
-CREATE OR REPLACE FUNCTION public.tavernaculo_database(operations jsonb)
+CREATE OR REPLACE FUNCTION public.${functionName}(operations jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = tavernaculo, pg_catalog
 AS $gateway$
@@ -122,10 +133,11 @@ ${cases}
   RETURN results;
 END;
 $gateway$;
-REVOKE ALL ON FUNCTION public.tavernaculo_database(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.${functionName}(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT USAGE ON SCHEMA tavernaculo TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tavernaculo TO service_role;
-GRANT EXECUTE ON FUNCTION public.tavernaculo_database(jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.${functionName}(jsonb) TO service_role;
 `;
 if(process.argv.includes('--statements')) console.log(JSON.stringify(statements));
+else if(relational) console.log(gateway);
 else writeFileSync('supabase/migrations/20261211145000_tavernaculo_backup_gateway.sql',gateway);

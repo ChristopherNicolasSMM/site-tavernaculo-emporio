@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 const root = new URL('../', import.meta.url);
 const read = path => readFileSync(new URL(path, root), 'utf8');
@@ -15,6 +16,8 @@ console.log([
   "SET LOCAL lock_timeout = '3s';",
   'CREATE TEMP TABLE catalog_seed (id text PRIMARY KEY, data jsonb NOT NULL) ON COMMIT DROP;',
   `INSERT INTO catalog_seed SELECT id, data FROM jsonb_populate_recordset(NULL::catalog_seed, convert_from(decode('${payload}', 'base64'), 'UTF8')::jsonb);`,
-  ...['01-schema.sql', '02-copy.sql', '03-verify.sql'].map(file => read('supabase/relational/' + file)),
+  ...['01-schema.sql', '02-copy.sql', '03-verify.sql', '04-bridge.sql'].map(file => read('supabase/relational/' + file)),
+  execFileSync(process.execPath, ['scripts/generate-postgres-gateway.mjs', '--relational-reads'], {cwd:root, encoding:'utf8'}),
+  read('supabase/relational/05-verify-bridge.sql'),
   'ROLLBACK;'
 ].join('\n'));

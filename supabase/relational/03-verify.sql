@@ -24,15 +24,19 @@ BEGIN
     (SELECT * FROM tavernaculo_next.order_items EXCEPT SELECT * FROM original)
   ) THEN RAISE EXCEPTION 'Item, quantidade ou preço histórico divergente'; END IF;
 
-  UPDATE tavernaculo_next.products p SET price_cents=1, promo_cents=NULL
-  WHERE EXISTS (SELECT 1 FROM tavernaculo_next.order_items i WHERE i.product_id=p.id);
-  IF EXISTS (
-    SELECT 1
-    FROM tavernaculo.orders old
-    CROSS JOIN LATERAL jsonb_array_elements(old.data->'items') WITH ORDINALITY AS source(value,position)
-    JOIN tavernaculo_next.order_items i ON i.order_id=old.id AND i.position=source.position
-    WHERE i.sold_unit_price_cents IS DISTINCT FROM (source.value->>'price')::integer
-  ) THEN RAISE EXCEPTION 'Preço de catálogo afetou item vendido'; END IF;
+  BEGIN
+    UPDATE tavernaculo_next.products p SET price_cents=1, promo_cents=NULL
+    WHERE EXISTS (SELECT 1 FROM tavernaculo_next.order_items i WHERE i.product_id=p.id);
+    IF EXISTS (
+      SELECT 1
+      FROM tavernaculo.orders old
+      CROSS JOIN LATERAL jsonb_array_elements(old.data->'items') WITH ORDINALITY AS source(value,position)
+      JOIN tavernaculo_next.order_items i ON i.order_id=old.id AND i.position=source.position
+      WHERE i.sold_unit_price_cents IS DISTINCT FROM (source.value->>'price')::integer
+    ) THEN RAISE EXCEPTION 'Preço de catálogo afetou item vendido'; END IF;
+    RAISE EXCEPTION USING ERRCODE='P0002', MESSAGE='Reverter mudança de preço do ensaio';
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN NULL;
+  END;
 END;
 $$;
 

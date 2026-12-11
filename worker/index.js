@@ -12,7 +12,8 @@ const headers = {'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-orig
 const json = (data, status = 200) => Response.json(data, {status, headers:{...headers,'Cache-Control':'no-store'}});
 function postgresDatabase(env) {
   if (!env.SUPABASE_URL || !env.TAVERN_SUPABASE_SERVER_KEY) throw new Error('A conexão PostgreSQL da loja não foi configurada.');
-  const endpoint = new URL('/rest/v1/rpc/tavernaculo_database',env.SUPABASE_URL);
+  const gateway=env.TAVERN_RELATIONAL_READS==='1'?'tavernaculo_relational_database':'tavernaculo_database';
+  const endpoint = new URL('/rest/v1/rpc/'+gateway,env.SUPABASE_URL);
   async function execute(statements) {
     const operations=await Promise.all(statements.map(statement=>statement.operation()));
     const key=env.TAVERN_SUPABASE_SERVER_KEY;
