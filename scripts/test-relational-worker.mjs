@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {PGlite} from '@electric-sql/pglite';
+
+const root=new URL("../", import.meta.url);
+const {default:worker}=await import(new URL('dist/server/index.js',root));
+const db=new PGlite();
+await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;');
+for (const file of readdirSync('supabase/migrations').sort()) {
+  await db.exec(readFileSync('supabase/migrations/'+file,'utf8'));
+}
+const migration=execFileSync(process.execPath,['scripts/rehearse-relational-migration.mjs'],{encoding:'utf8'});
+await db.exec(migration);
+const ending=readFileSync('supabase/relational/05-verify-bridge.sql','utf8');
+assert.ok(migration.includes(ending));
+await db.exec(migration.split(ending)[0]+'COMMIT;');
+
+const id='sussuarana';
+const base=JSON.parse(readFileSync('catalog.json')).find(p=>p.id===id);
+await db.query('INSERT INTO tavernaculo.products VALUES ($1,$2::jsonb)',[id,JSON.stringify({...base,active:true,price:2000,promo:1727})]);
+await db.query("INSERT INTO tavernaculo.accounts(id,email,role) VALUES ('qa','qa@example.invalid','admin')");
+let calls=0;
+globalThis.fetch=async (endpoint,init)=>{
+  assert.equal(endpoint.pathname,'/rest/v1/rpc/tavernaculo_relational_database');
+  calls++;
+  try {
+    await db.exec('SET ROLE service_role');
+    const {rows}=await db.query('SELECT public.tavernaculo_relational_database($1::jsonb) AS result',[JSON.stringify(JSON.parse(init.body).operations)]);
+    return Response.json(rows[0].result);
+  } catch(error) {
+    if (error.message!=='stock_unavailable') console.error(error.message);
+    return Response.json({message:error.message},{status:400});
+  } finally {
+    await db.exec('RESET ROLE');
+  }
+};
+const origin='https://qa.example.invalid';
+const env={TAVERN_DATABASE:'postgres',TAVERN_RELATIONAL_READS:'1',SUPABASE_URL:origin,TAVERN_SUPABASE_SERVER_KEY:'isolated-placeholder'};
+async function request(path,{method='GET',body,admin=true,status=200}={}) {
+  const headers={Cookie:'__Host-tavernaculo-age=adult',Origin:origin,'Content-Type':'application/json'};
+  if(admin) Object.assign(headers,{'oai-authenticated-user-id':'qa','oai-authenticated-user-email':'qa@example.invalid'});
+  const response=await worker.fetch(new Request(origin+path,{method,headers,body:JSON.stringify(body)}),env);
+  const output=await response.json();
+  assert.equal(response.status,status,path+' '+JSON.stringify(output));
+  return output;
+}
+const put=(path,body)=>request('/api/admin/'+path,{method:'PUT',body});
+const inventory=async()=> (await request('/api/admin/inventory')).balances.find(p=>p.product_id===id);
+await put('inventory/movement',{id:crypto.randomUUID(),productId:id,kind:'entry',quantity:10,unitCost:800,reason:'Teste isolado'});
+assert.equal((await inventory()).available,10);
+const buy=async (orderId,quantity,status=201)=>request('/api/order',{method:'POST',admin:false,status,body:{id:orderId,name:'Cliente de teste',phone:'16999990000',adult:true,method:'pickup',items:[{id,quantity}]}});
+const paid=crypto.randomUUID();
+const cancelled=crypto.randomUUID();
+assert.equal((await buy(paid,2)).total,3454);
+assert.equal((await buy(paid,2,200)).total,3454);
+await buy(cancelled,2);
+assert.equal((await inventory()).available,6);
+await buy(crypto.randomUUID(),7,409);
+const exported=await request('/api/admin/catalog-file');
+const {default:ExcelJS}=await import(new URL('node_modules/exceljs/excel.js',root));
+globalThis.ExcelJS=ExcelJS;
+globalThis.window={};
+globalThis.document={createElement:()=>({click(){}})};
+let blob;
+URL.createObjectURL=value=>{blob=value;return 'blob:qa';};
+URL.revokeObjectURL=()=>{};
+await import(new URL('web/catalog-excel.js',root));
+await window.catalogExcel.download(exported.products);
+const read=()=>window.catalogExcel.read(blob);
+const complete=await read();
+assert.equal(complete.products.length,exported.products.length);
+const sheet=new ExcelJS.Workbook();
+await sheet.xlsx.load(await blob.arrayBuffer());
+const tab=sheet.getWorksheet('Catálogo');
+tab.eachRow(row=>{if(row.getCell(1).value===id){row.getCell(8).value=23;row.getCell(9).value=null;}});
+blob=new Blob([await sheet.xlsx.writeBuffer()]);
+const file=await read();
+const preview=await put('catalog-file',{file});
+assert.equal(preview.tally.create,0);
+assert.equal(preview.preview.find(p=>p.name===base.name).action,'update');
+await put('catalog-file',{file,confirmation:preview.confirmation});
+const repeat=await put('catalog-file',{file});
+assert.equal(repeat.tally.create,0);
+assert.equal(repeat.tally.update,0);
+assert.equal((await request('/api/catalog',{admin:false})).products.find(p=>p.id===id).price,2300);
+await put('order',{id:cancelled,status:'cancelled'});
+for (const status of ['paid','preparing','ready','completed']) await put('order',{id:paid,status});
+assert.equal((await inventory()).available,8);
+const month=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit',timeZone:'America/Sao_Paulo'}).format();
+const {receipts}=await request('/api/admin/finance?month='+month);
+assert.equal(receipts.quantity,1);
+assert.equal(receipts.received,3454);
+assert.equal(receipts.cost,1600);
+const backup=await request('/api/admin/backup');
+assert.equal(backup.version,2);
+assert.equal(backup.tables.orders.length,2);
+assert.equal(backup.tables.orders.find(o=>o.id===paid).data.items[0].price,1727);
+assert.equal(backup.tables.receipts.length,1);
+const {rows:[history]}=await db.query('SELECT data FROM tavernaculo_next.orders_api WHERE id=$1',[paid]);
+assert.equal(history.data.items[0].price,1727);
+assert.ok(calls>0);
+console.log('Worker relacional verificado em '+calls+' chamadas RPC isoladas.');
+await db.close();

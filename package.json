@@ -4,12 +4,14 @@
   "type": "module",
   "scripts": {
     "build": "bash scripts/build.sh",
-    "validate": "node scripts/validate-artifact.mjs"
+    "validate": "node scripts/validate-artifact.mjs",
+    "test:relational": "node scripts/build.mjs && node scripts/test-relational-worker.mjs"
   },
   "dependencies": {
     "exceljs": "4.4.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "acorn": "8.16.0"
   }
 }

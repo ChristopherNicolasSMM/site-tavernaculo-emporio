@@ -19,6 +19,12 @@ A opção `TAVERN_RELATIONAL_READS=1` seleciona o gateway alternativo no Worker 
 
 O ensaio verifica a leitura pelo gateway, a edição do catálogo, a reserva, o cancelamento, a confirmação repetida, o recebimento e a proteção do preço vendido para o papel do aplicativo. Esses testes exercitam o banco e o contrato do gateway. O checkout pelo navegador, o Excel e a restauração de backup devem ser validados no ambiente de homologação.
 
+## Teste integrado local
+
+Com Node.js 22 ou superior e as dependências instaladas, execute `npm run test:relational`. O teste compila o Worker, aplica as migrações em um PostgreSQL descartável e executa o gateway com o papel `service_role`. Usa dados sintéticos e simula apenas o transporte HTTP para o Supabase e a ação de download pelo navegador.
+
+O roteiro cobre a Sussuarana com saldo inicial de 10 unidades, checkout repetido, recusa por estoque insuficiente, cancelamento com liberação da reserva, pagamento e baixa, recebimento e custo, arquivo XLSX reimportado sem duplicação e conteúdo do backup. O preço do catálogo muda no Excel e o preço vendido permanece no pedido e no backup.
+
 ## Etapas antes do corte
 
 1. Provisionar o esquema e o gateway em ambiente de homologação. Publicar o Worker da branch nesse ambiente com as leituras relacionais ligadas e verificar checkout, estoque, financeiro, Excel e backup.
