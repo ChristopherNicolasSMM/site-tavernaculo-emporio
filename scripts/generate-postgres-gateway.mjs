@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 
-const relational=process.argv.includes('--relational-reads');
+const catalogWrites=process.argv.includes('--relational-catalog-writes');
+const relational=catalogWrites||process.argv.includes('--relational-reads');
 const functionName=relational?'tavernaculo_relational_database':'tavernaculo_database';
 const source=readFileSync('worker/index.js','utf8');
 const ast=parse(source,{ecmaVersion:'latest',sourceType:'module'});
@@ -73,18 +74,35 @@ const statements=[...queries].sort().map(sql=>{
       translated=translated.replace(' FROM orders',' FROM tavernaculo_next.orders_api');
     }
   }
+  let writeCall=false;
+  if(catalogWrites){
+    if(sql.startsWith("INSERT INTO products VALUES")){
+      translated="SELECT tavernaculo_next.catalog_write('save',?,jsonb_build_array(?::jsonb))";
+      writeCall=true;
+    } else if(sql.startsWith("INSERT INTO products (id,data) SELECT")){
+      translated="SELECT tavernaculo_next.catalog_write('import',NULL,?::jsonb)";
+      writeCall=true;
+    } else if(sql.startsWith("UPDATE products SET data=json_remove")){
+      translated="SELECT tavernaculo_next.catalog_write('restore',?,NULL)";
+      writeCall=true;
+    } else if(sql.trimStart().startsWith("INSERT INTO products (id,data)")){
+      translated="SELECT tavernaculo_next.catalog_write('trash',?,NULL) WHERE ?::jsonb IS NOT NULL AND ? IS NOT NULL";
+      writeCall=true;
+    }
+  }
   if(/json_extract|json_each|json_type|json_remove|json_set|\binstr\(/.test(translated)) throw new Error('SQL SQLite sem tradução.');
   const read=/^\s*SELECT\b/i.test(translated);
   const returning=/\bRETURNING\b/i.test(translated);
+  if (writeCall && translated.split('?').length!==sql.split('?').length) throw new Error('Argumentos do catálogo incompatíveis.');
   let argc=0;
   const command=translated.replaceAll('%','%%').replaceAll('?',()=>`%${++argc}$L`);
-  return {id:hash(sql),read,returning,argc,command,translated};
+  return {id:hash(sql),read,returning,writeCall,argc,command,translated};
 });
 const unique=new Set(statements.map(s=>s.id));
 if(unique.size!==statements.length) throw new Error('Identificador SQL duplicado.');
-const cases=statements.map(({id,read,returning,argc,command})=>
+const cases=statements.map(({id,read,returning,writeCall,argc,command})=>
   `      WHEN '${id}' THEN
-        expected := ${argc}; read_only := ${read}; returns_rows := ${returning};
+        expected := ${argc}; read_only := ${read}; returns_rows := ${returning};${catalogWrites?` write_call := ${writeCall};`:""}
         statement := $query$${command}$query$;`).join('\n');
 const gateway=`-- Gerado por scripts/generate-postgres-gateway.mjs.
 CREATE OR REPLACE FUNCTION public.${functionName}(operations jsonb)
@@ -97,7 +115,7 @@ DECLARE
   params text[];
   expected integer;
   read_only boolean;
-  returns_rows boolean;
+  returns_rows boolean;${catalogWrites?'\n  write_call boolean;':''}
   rows jsonb;
   changed integer;
   results jsonb := '[]'::jsonb;
@@ -116,7 +134,10 @@ ${cases}
     SELECT ARRAY(SELECT jsonb_array_elements_text(operation->'params')) INTO params;
     statement := format(statement, VARIADIC params);
     IF NOT read_only THEN PERFORM pg_advisory_xact_lock(1413567042); END IF;
-    IF read_only OR returns_rows THEN
+${catalogWrites?`    IF write_call THEN
+      EXECUTE statement INTO changed;
+      rows := '[]'::jsonb;
+    ELS`:'    '}IF read_only OR returns_rows THEN
       IF returns_rows THEN
         EXECUTE 'WITH changed AS (' || statement || ') SELECT coalesce(jsonb_agg(changed), ''[]''::jsonb) FROM changed' INTO rows;
       ELSE

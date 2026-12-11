@@ -33,3 +33,9 @@ O roteiro cobre a Sussuarana com saldo inicial de 10 unidades, checkout repetido
 4. Durante a coexistência, desligar as leituras relacionais em caso de falha. As gravações continuam nas tabelas originais. A troca definitiva da origem das gravações e dos gatilhos de estoque e financeiro é uma etapa posterior. Depois dessa troca, reconciliar pedidos e movimentos criados no esquema relacional antes de voltar à versão anterior.
 
 O ensaio atual deixa contas e autenticação, estoque e financeiro no esquema original. As tabelas de estoque serão ligadas ao catálogo e aos itens normalizados na etapa de integração, em conjunto com os gatilhos que hoje leem os itens do pedido no JSON.
+
+## Gravação relacional do catálogo
+
+Em homologação, aplique `06-catalog-writes.sql` e substitua o gateway relacional pelo SQL de `node scripts/generate-postgres-gateway.mjs --relational-catalog-writes`. O contrato do Worker permanece igual. Edição, importação, lixeira e restauração passam a gravar primeiro as tabelas relacionais. A projeção do produto é mantida em uma cópia de compatibilidade na mesma transação para o checkout e o backup atuais. O gateway original continua disponível para reversão enquanto os dois formatos coexistem.
+
+O comando `npm run test:relational` valida esse modo, incluindo preço histórico, reimportação sem duplicações, lixeira e proteção de produto vinculado a um pedido.

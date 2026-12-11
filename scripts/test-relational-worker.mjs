@@ -22,6 +22,10 @@ await db.exec(migration);
 const ending=readFileSync('supabase/relational/05-verify-bridge.sql','utf8');
 assert.ok(migration.includes(ending));
 await db.exec(migration.split(ending)[0]+'COMMIT;');
+const catalogWrites=readFileSync('supabase/relational/06-catalog-writes.sql','utf8')+
+  execFileSync(process.execPath,['scripts/generate-postgres-gateway.mjs','--relational-catalog-writes'],{encoding:'utf8'});
+await db.exec(catalogWrites);
+
 
 const id='sussuarana';
 const base=JSON.parse(readFileSync('catalog.json')).find(p=>p.id===id);
@@ -59,10 +63,17 @@ const inventory=async()=> (await request('/api/admin/inventory')).balances.find(
 await put('inventory/movement',{id:crypto.randomUUID(),productId:id,kind:'entry',quantity:10,unitCost:800,reason:'Teste isolado'});
 assert.equal((await inventory()).available,10);
 const buy=async (orderId,quantity,status=201)=>request('/api/order',{method:'POST',admin:false,status,body:{id:orderId,name:'Cliente de teste',phone:'16999990000',adult:true,method:'pickup',items:[{id,quantity}]}});
+const draft={...base,id:'qa-catalog-draft',name:'Produto de teste relacional',active:true,price:2300,promo:null};
+await put('product',draft);
+await put('product-removal',{id:draft.id,restore:false});
+assert.ok(!(await request('/api/catalog')).products.some(product=>product.id===draft.id));
+await put('product-removal',{id:draft.id,restore:true});
+assert.ok((await request('/api/catalog')).products.some(product=>product.id===draft.id));
 const paid=crypto.randomUUID();
 const cancelled=crypto.randomUUID();
 assert.equal((await buy(paid,2)).total,3454);
 assert.equal((await buy(paid,2,200)).total,3454);
+await request('/api/admin/product-removal',{method:'PUT',body:{id,restore:false},status:409});
 await buy(cancelled,2);
 assert.equal((await inventory()).available,6);
 await buy(crypto.randomUUID(),7,409);
@@ -118,6 +129,7 @@ await assert.rejects(restored.exec(restoreSQL(backup)),/Restaure em um banco vaz
 await restored.exec('ROLLBACK');
 await restored.exec(migration);
 await restored.exec(migration.split(ending)[0]+'COMMIT;');
+await restored.exec(catalogWrites);
 globalThis.fetch=rpcFetch;
 const recovered=await request('/api/admin/backup');
 for (const [table,rows] of Object.entries(backup.tables)) {
