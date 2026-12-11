@@ -18,7 +18,7 @@ const source=await migratedDatabase();
 const restored=await migratedDatabase();
 let db=source;
 const migration=execFileSync(process.execPath,['scripts/rehearse-relational-migration.mjs'],{encoding:'utf8'});
-await db.exec(migration);
+await db.exec(execFileSync(process.execPath,['scripts/rehearse-relational-migration.mjs','--full'],{encoding:'utf8'}));
 const ending=readFileSync('supabase/relational/05-verify-bridge.sql','utf8');
 assert.ok(migration.includes(ending));
 await db.exec(migration.split(ending)[0]+'COMMIT;');

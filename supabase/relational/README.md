@@ -51,3 +51,7 @@ As referências de estoque e financeiro ainda apontam para o identificador na ta
 Após a etapa de pedidos, aplique `08-relational-references.sql` e instale o gateway gerado com `node scripts/generate-postgres-gateway.mjs --relational-references`. O estoque passa a referenciar o produto relacional. Reservas, movimentos vinculados a vendas e recebimentos passam a referenciar o pedido relacional. Uma referência sem correspondência interrompe a migração.
 
 O backup continua no formato 2. Produtos e pedidos passam a ser exportados pelas projeções relacionais e podem ser restaurados pelo procedimento de `../MIGRACAO-D1.md`. O teste integrado reconstrói o esquema relacional após restaurar o backup em um banco vazio, compara os registros e confirma uma nova venda.
+
+## Ensaio completo da virada
+
+Execute `node scripts/rehearse-relational-migration.mjs --full | psql -X -v ON_ERROR_STOP=1` para conferir a base de origem dentro de uma única transação. O ensaio compara as linhas de estoque, reservas, movimentos, recebimentos e lançamentos antes e depois da migração. Também verifica os preços históricos e executa criação de pedido, cancelamento e confirmação repetida com dados sintéticos. A transação termina em `ROLLBACK`.
