@@ -24,7 +24,8 @@ assert.ok(migration.includes(ending));
 await db.exec(migration.split(ending)[0]+'COMMIT;');
 const relationalWrites=readFileSync('supabase/relational/06-catalog-writes.sql','utf8')+
   readFileSync('supabase/relational/07-order-writes.sql','utf8')+
-  execFileSync(process.execPath,['scripts/generate-postgres-gateway.mjs','--relational-order-writes'],{encoding:'utf8'});
+  readFileSync('supabase/relational/08-relational-references.sql','utf8')+
+  execFileSync(process.execPath,['scripts/generate-postgres-gateway.mjs','--relational-references'],{encoding:'utf8'});
 await db.exec(relationalWrites);
 
 
@@ -123,6 +124,13 @@ assert.equal(receipts.cost,1600);
 await put('finance/entry',{id:crypto.randomUUID(),category:'expense',day:month+'-01',amount:500,description:'Despesa de teste'});
 const backup=await request('/api/admin/backup');
 assert.equal(backup.version,2);
+const {rows:[catalogCount]}=await db.query('SELECT count(*)::int AS quantity FROM tavernaculo_next.products');
+assert.equal(backup.tables.products.length,catalogCount.quantity);
+const {rows:references}=await db.query(`
+  SELECT conname FROM pg_constraint WHERE confrelid IN ('tavernaculo_next.orders'::regclass,'tavernaculo_next.products'::regclass)
+    AND conname LIKE '%relational%fk'
+`);
+assert.equal(references.length,4);
 assert.equal(backup.tables.orders.length,2);
 assert.equal(backup.tables.orders.find(o=>o.id===paid).data.items[0].price,1727);
 assert.equal(backup.tables.receipts.length,1);

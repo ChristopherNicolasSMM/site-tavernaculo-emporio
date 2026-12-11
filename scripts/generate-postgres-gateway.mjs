@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 
-const orderWrites=process.argv.includes('--relational-order-writes');
+const relationalReferences=process.argv.includes('--relational-references');
+const orderWrites=relationalReferences||process.argv.includes('--relational-order-writes');
 const catalogWrites=orderWrites||process.argv.includes('--relational-catalog-writes');
 const relational=catalogWrites||process.argv.includes('--relational-reads');
 const functionName=relational?'tavernaculo_relational_database':'tavernaculo_database';
@@ -98,6 +99,15 @@ const statements=[...queries].sort().map(sql=>{
     } else if(sql==='UPDATE orders SET status=? WHERE id=? AND status=?'){
       translated='SELECT tavernaculo_next.change_order_status(?,?,?)';
       writeCall=true;
+    }
+  }
+  if(relationalReferences){
+    if(sql.includes("'products', COALESCE((SELECT jsonb_agg(p) FROM products p)")){
+      translated=translated.replace('FROM products p','FROM tavernaculo_next.catalog_api p')
+        .replace('FROM orders o','FROM tavernaculo_next.orders_api o');
+    } else if(sql.startsWith('SELECT COUNT(*) AS quantity') || sql.startsWith('SELECT status, COUNT(*) AS quantity')){
+      translated=translated.replace(' FROM orders WHERE',' FROM tavernaculo_next.orders AS orders WHERE')
+        .replace("SUM((data->>'total')::integer)",'SUM(total_cents)');
     }
   }
   if(/json_extract|json_each|json_type|json_remove|json_set|\binstr\(/.test(translated)) throw new Error('SQL SQLite sem tradução.');

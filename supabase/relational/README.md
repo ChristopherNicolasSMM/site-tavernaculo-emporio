@@ -45,3 +45,9 @@ O comando `npm run test:relational` valida esse modo, incluindo preço históric
 Após a etapa do catálogo, aplique `07-order-writes.sql` e publique o SQL gerado com `node scripts/generate-postgres-gateway.mjs --relational-order-writes`. A criação do pedido e as transições de status passam a gravar primeiro o esquema relacional. A cópia de compatibilidade, a reserva e o recebimento participam da mesma transação. A origem da quantidade e do preço vendido passa pelo pedido relacional e seus itens, inclusive ao confirmar um pedido criado antes dessa etapa.
 
 As referências de estoque e financeiro ainda apontam para o identificador na tabela de compatibilidade. Durante a coexistência, o gateway original continua disponível e sincroniza os pedidos antes de calcular a reserva. A retirada dessa cópia exige migrar as chaves estrangeiras e o backup.
+
+## Referências de estoque e financeiro
+
+Após a etapa de pedidos, aplique `08-relational-references.sql` e instale o gateway gerado com `node scripts/generate-postgres-gateway.mjs --relational-references`. O estoque passa a referenciar o produto relacional. Reservas, movimentos vinculados a vendas e recebimentos passam a referenciar o pedido relacional. Uma referência sem correspondência interrompe a migração.
+
+O backup continua no formato 2. Produtos e pedidos passam a ser exportados pelas projeções relacionais e podem ser restaurados pelo procedimento de `../MIGRACAO-D1.md`. O teste integrado reconstrói o esquema relacional após restaurar o backup em um banco vazio, compara os registros e confirma uma nova venda.
