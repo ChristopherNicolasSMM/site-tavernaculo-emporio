@@ -221,3 +221,56 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .admin-dialog-heading h2{font-size:clamp(1.25rem,4vw,1.85rem);margin-bottom:.25rem}
 .admin-dialog-heading button{flex-shrink:0}
 #admin-dialog form .primary{justify-self:start}
+
+.beer-color {
+  display: flex;
+  align-items: center;
+  gap: clamp(.8rem, 4vw, 1.5rem);
+  width: fit-content;
+  max-width: 100%;
+  margin-block: 1rem;
+  padding: .85rem 1.25rem;
+  border: 1px solid #a87943;
+  border-radius: .75rem;
+  background: radial-gradient(ellipse at 14% 80%, #3b2318, #1d1511 70%);
+  color: #f8e8d2;
+}
+.beer-glass { display: block; flex: none; width: clamp(3.4rem, 15vw, 4.875rem); height: auto; }
+.beer-color > div { border-inline-start: 1px solid #a87943; padding-inline-start: clamp(.8rem, 4vw, 1.5rem); }
+.beer-color strong, .beer-color span, .beer-color small { display: block; }
+.beer-color strong { font: 600 1.25rem Georgia, serif; }
+.beer-color small { color: #ddc4a7; }
+.beer-color-fields { min-width: 0; padding: 0; border: 0; }
+
+.order-queues { margin-top: .85rem; flex-wrap: wrap; }
+.order-queues button[aria-pressed="true"] {
+  border-color: #bd8a50;
+  background: #332518;
+  color: #f8cf91;
+}
+
+.home-cover { position: relative; isolation: isolate; overflow: hidden; }
+.home-cover-image { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; }
+.home-cover:has(.home-cover-image) { background: #1e130d; }
+.home-cover:has(.home-cover-image)::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, #1e130df5, #1e130dc9 60%, #1e130d55);
+}
+.about-cover .wrap > p { max-width: 40rem; }
+#home-settings [data-home-preview] { margin-top: .75rem; }
+#home-settings .home-cover { min-height: 240px; padding-block: 1.5rem; }
+.header nav { flex-wrap: wrap; }
+
+[data-finance] dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .5rem 1rem;
+  max-width: 36rem;
+  margin: 0;
+}
+[data-finance] dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+[data-finance] dt:last-of-type, [data-finance] dd:last-of-type {
+  border-top: 1px solid var(--line);
+  padding-top: .55rem;
+  font-weight: 700;
+}

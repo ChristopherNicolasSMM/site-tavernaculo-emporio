@@ -7,7 +7,8 @@ const entries = await Promise.all(files.filter(file => file.endsWith('.webp')).m
   return [name, await data(name)];
 }));
 const web = {};
-for (const file of ['index.html', 'style.css', 'app.js']) web[file] = await read('web/' + file);
+for (const file of ['index.html', 'style.css', 'app.js', 'catalog-excel.js']) web[file] = await read('web/' + file);
+web['exceljs.js'] = await read('node_modules/exceljs/dist/exceljs.min.js');
 await mkdir('dist/server', {recursive: true});
 await mkdir('dist/.openai', {recursive: true});
 const source = 'const catalog = ' + await read('catalog.json') + ';\nconst images = ' + JSON.stringify(Object.fromEntries(entries)) + ';\nconst web = ' + JSON.stringify(web) + ';\n';

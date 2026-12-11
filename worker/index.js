@@ -6,10 +6,57 @@ const defaultBackgrounds = {
   'Tavernáculo':'/media/bg-tavernaculo'
 };
 const categories = ['Cervejas', 'Outras bebidas', 'Gastronomia', 'Acessórios de bar'];
-const statuses = {pending:'Aguardando pagamento', paid:'Pagamento confirmado', preparing:'Em preparo', completed:'Concluído', cancelled:'Cancelado'};
-const transitions = {pending:['paid','cancelled'], paid:['preparing','completed','cancelled'], preparing:['completed','cancelled']};
+const statuses = {pending:'Aguardando pagamento', paid:'Pagamento confirmado', preparing:'Em preparo', ready:'Pronto', completed:'Concluído', cancelled:'Cancelado'};
+const transitions = {pending:['paid','cancelled'], paid:['preparing','cancelled'], preparing:['ready','cancelled'], ready:['completed','cancelled']};
 const headers = {'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; img-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"};
 const json = (data, status = 200) => Response.json(data, {status, headers:{...headers,'Cache-Control':'no-store'}});
+function postgresDatabase(env) {
+  if (!env.SUPABASE_URL || !env.TAVERN_SUPABASE_SERVER_KEY) throw new Error('A conexão PostgreSQL da loja não foi configurada.');
+  const endpoint = new URL('/rest/v1/rpc/tavernaculo_database',env.SUPABASE_URL);
+  async function execute(statements) {
+    const operations=await Promise.all(statements.map(statement=>statement.operation()));
+    const key=env.TAVERN_SUPABASE_SERVER_KEY;
+    const auth=key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{};
+    const response=await fetch(endpoint,{
+      method:'POST',
+      headers:{...auth,apikey:key,'Content-Type':'application/json'},
+      body:JSON.stringify({operations}),
+      signal:AbortSignal.timeout(12000)
+    });
+    if(!response.ok){
+      const failure=await response.json().catch(()=>null);
+      if(failure?.message==='stock_unavailable') requireValue(false,'Quantidade indisponível em estoque.',409);
+      if(failure?.message==='stock_expired') requireValue(false,'A reserva expirou. Cancele este pedido e faça um novo.',409);
+      throw new Error('Falha na operação PostgreSQL ('+response.status+').');
+    }
+    const result=await response.json();
+    if(!Array.isArray(result)||result.length!==statements.length) throw new Error('Resposta PostgreSQL incompatível.');
+    for(const batch of result){
+      for(const row of batch.results){
+        for(const field of ['data','profile']){
+          if(Object.hasOwn(row,field)) row[field]=JSON.stringify(row[field]);
+        }
+      }
+    }
+    return result;
+  }
+  function prepare(sql) {
+    const statement={
+      params:[],
+      bind(...params){return {...this,params};},
+      async operation(){
+        const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sql));
+        const id=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+        return {id,params:this.params};
+      },
+      async all(){return (await execute([this]))[0];},
+      async first(){return (await this.all()).results[0]??null;},
+      async run(){return this.all();}
+    };
+    return statement;
+  }
+  return {prepare,batch:execute};
+}
 function requireValue(condition, message, status = 400) {
   if (!condition) throw Object.assign(new Error(message), { status });
 }
@@ -28,7 +75,7 @@ function list(value, limit = 20, width = 150) {
   return value.map(item => clean(item,width)).filter(Boolean);
 }
 async function config(db) {
-  const [stored,delivery,contact,backgrounds] = await Promise.all(['store',...scopes].map(id=>readSetting(db,id)));
+  const [stored,delivery,contact,backgrounds,home] = await Promise.all(['store',...scopes,'home'].map(id=>readSetting(db,id)));
   const savedBackgrounds=backgrounds??stored?.backgrounds??{};
   return {
     backgrounds:Object.fromEntries(brands.map(brand=>{
@@ -36,7 +83,8 @@ async function config(db) {
       return [brand,image && !(brand==='S2M Bebidas' && image==='/media/s2m') ? image : defaultBackgrounds[brand]];
     })),
     delivery:delivery === undefined ? stored?.delivery??null : delivery,
-    contact:contact ?? stored?.contact ?? ''
+    contact:contact ?? stored?.contact ?? '',
+    home:home ?? {}
   };
 }
 async function products(db, includeDeleted = false) {
@@ -274,7 +322,7 @@ async function account(request, env, create = false) {
     return {...user,profile:JSON.parse(user.profile),login:'email'};
   }
   let user = await db.prepare('SELECT id,email,role,profile FROM accounts WHERE id=?').bind(id).first();
-  if (!user && create) {
+  if (!user && create && env.TAVERN_MAINTENANCE!=='1') {
     let name = request.headers.get('oai-authenticated-user-full-name') || '';
     if (request.headers.get('oai-authenticated-user-full-name-encoding') === 'percent-encoded-utf-8') {
       try { name = decodeURIComponent(name); } catch { name = ''; }
@@ -285,7 +333,7 @@ async function account(request, env, create = false) {
   }
   if (!user) return null;
   await requireAccountAccess(db,id);
-  if (user.email !== email) await db.prepare('UPDATE accounts SET email=? WHERE id=?').bind(email,id).run();
+  if (user.email !== email && env.TAVERN_MAINTENANCE!=='1') await db.prepare('UPDATE accounts SET email=? WHERE id=?').bind(email,id).run();
   return {...user,email,profile:JSON.parse(user.profile),login:'chatgpt'};
 }
 function orderView(row) {
@@ -363,7 +411,26 @@ function downloadJSON(kind, data) {
   response.headers.set('Content-Disposition','attachment; filename="tavernaculo-'+kind+'-'+now.toISOString().slice(0,10)+'.json"');
   return response;
 }
-async function databaseBackup(db) {
+async function databaseBackup(db, usePostgres) {
+  if(usePostgres){
+    const {tables}=await db.prepare(`
+      SELECT jsonb_build_object(
+        'products', COALESCE((SELECT jsonb_agg(p) FROM products p), '[]'::jsonb),
+        'settings', COALESCE((SELECT jsonb_agg(s) FROM settings s), '[]'::jsonb),
+        'orders', COALESCE((SELECT jsonb_agg(o) FROM orders o), '[]'::jsonb),
+        'accounts', COALESCE((SELECT jsonb_agg(a) FROM accounts a), '[]'::jsonb),
+        'coupons', COALESCE((SELECT jsonb_agg(c) FROM coupons c), '[]'::jsonb),
+        'email_identities', COALESCE((SELECT jsonb_agg(e) FROM email_identities e), '[]'::jsonb),
+        'account_restrictions', COALESCE((SELECT jsonb_agg(r) FROM account_restrictions r), '[]'::jsonb),
+        'inventory', COALESCE((SELECT jsonb_agg(i) FROM inventory i), '[]'::jsonb),
+        'stock_reservations', COALESCE((SELECT jsonb_agg(r) FROM stock_reservations r), '[]'::jsonb),
+        'stock_movements', COALESCE((SELECT jsonb_agg(m) FROM stock_movements m), '[]'::jsonb),
+        'receipts', COALESCE((SELECT jsonb_agg(r) FROM receipts r), '[]'::jsonb),
+        'finance_entries', COALESCE((SELECT jsonb_agg(f) FROM finance_entries f), '[]'::jsonb)
+      ) AS tables
+    `).first();
+    return downloadJSON('backup',{version:2,tables,baseCatalog:catalog});
+  }
   const snapshots = await db.batch(backupTables.map(table=>db.prepare('SELECT * FROM '+table)));
   return downloadJSON('backup',{tables:Object.fromEntries(backupTables.map((table,index)=>[table,snapshots[index].results])),baseCatalog:catalog});
 }
@@ -372,6 +439,11 @@ function productRecord(id, value, existing) {
   const product={...existing,id,name:clean(value.name,100),brand:value.brand,category:value.category,style:clean(value.style,150),description:clean(value.description,3000),profile:clean(value.profile,100),pairings:list(value.pairings),photos:list(value.photos,8,1200).map(imageURL),artwork:value.artwork===true,price:value.price===null?null:cents(value.price),promo:value.promo===null?null:cents(value.promo),active:value.active===true,inStock:value.inStock??existing?.inStock??true,seasonal:value.seasonal??existing?.seasonal??false,illustrative:value.illustrative??existing?.illustrative??false};
   requireValue(product.name && product.description && brands.includes(product.brand) && categories.includes(product.category),'Preencha nome, marca, categoria e descrição.');
   requireValue(product.promo===null || product.price!==null && product.promo<product.price,'O preço promocional precisa ser menor que o preço normal.');
+  if (value.ebc !== undefined) {
+    requireValue(value.ebc === null || Number.isFinite(value.ebc) && value.ebc >= 0 && value.ebc <= 1000, 'Informe um EBC entre 0 e 1000.');
+    product.ebc = value.ebc;
+  }
+  if (product.category !== 'Cervejas') delete product.ebc;
   if (value.sensory!==undefined) product.sensory=list(value.sensory);
   if (value.specs!==undefined) {
     requireValue(Array.isArray(value.specs) && value.specs.length<=20,'Ficha técnica inválida.');
@@ -426,7 +498,16 @@ async function importCatalog(request, db) {
       names.add(key);
       if(id) ids.add(id);
       const product=importProduct(entry,existing,id);
-      const action=!existing?'create':Object.keys(product).every(field=>JSON.stringify(product[field])===JSON.stringify(field==='artwork'?existing.artwork===true:existing[field]))?'same':'update';
+      const same=existing && Object.keys(product).every(field=>{
+        if(field==='artwork') return product.artwork===(existing.artwork===true);
+        if(field==='specs'){
+          const previous=existing.specs??[];
+          return product.specs.length===previous.length && product.specs.every((spec,index)=>
+            spec.label===previous[index].label && spec.val===previous[index].val);
+        }
+        return JSON.stringify(product[field])===JSON.stringify(existing[field]);
+      });
+      const action=!existing?'create':same?'same':'update';
       plan.push({product,existing,action});
     } catch(error) {
       if(error.status) requireValue(false,'Item '+(index+1)+': '+error.message,error.status);
@@ -441,7 +522,13 @@ async function importCatalog(request, db) {
   const preview=plan.map(({product,action})=>({name:product.name,brand:product.brand,action}));
   if(!confirmation) return json({tally,preview,confirmation:token});
   requireValue(confirmation===token,'O catálogo mudou desde a análise. Revise o arquivo novamente.',409);
-  const changes=plan.filter(item=>item.action!=='same').map(({product})=>({...product,id:product.id||crypto.randomUUID()}));
+  const changes=await Promise.all(plan.filter(item=>item.action!=='same').map(async ({product})=>{
+    if(product.id) return product;
+    const key=new TextEncoder().encode(productKey(product.brand,product.name));
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',key));
+    const suffix=Array.from(hash.slice(0,16),byte=>byte.toString(16).padStart(2,'0')).join('');
+    return {...product,id:'sku-'+suffix};
+  }));
   if(changes.length) {
     await db.prepare("INSERT INTO products (id,data) SELECT json_extract(value,'$.id'), value FROM json_each(?) WHERE 1 ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE COALESCE(json_extract(products.data,'$.deleted'),0)=0")
       .bind(JSON.stringify(changes)).run();
@@ -478,11 +565,74 @@ async function admin(request, env, path, method) {
   const isAdmin = user.role === 'admin';
   const logistics = {...logisticsDefaults,...await readSetting(db,'logistics_access')};
   const permissions = isAdmin ? Object.fromEntries(scopes.map(scope=>[scope,'edit'])) : logistics;
-  const allowedTransitions = isAdmin ? transitions : {paid:['preparing','completed'],preparing:['completed']};
+  const allowedTransitions = isAdmin ? transitions : {paid:['preparing'],preparing:['ready'],ready:['completed']};
+  if(path==='/api/admin/finance' || path==='/api/admin/finance/entry' || path==='/api/admin/finance/void'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    requireValue(env.TAVERN_DATABASE==='postgres','O financeiro requer o banco PostgreSQL.',503);
+    if(path==='/api/admin/finance' && method==='GET'){
+      const month=new URL(request.url).searchParams.get('month')||'';
+      requireValue(/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month),'Informe um mês válido.');
+      const from=month+'-01';
+      const next=new Date(from+'T00:00:00Z');
+      next.setUTCMonth(next.getUTCMonth()+1);
+      const to=next.toISOString().slice(0,10);
+      const [receipts,entries,pending,legacy]=await db.batch([
+        db.prepare("SELECT COUNT(*) AS quantity, COALESCE(SUM(gross),0) AS gross, COALESCE(SUM(discount),0) AS discount, COALESCE(SUM(freight),0) AS freight, COALESCE(SUM(received),0) AS received, COALESCE(SUM(cost),0) AS cost, COUNT(*) FILTER (WHERE NOT cost_complete) AS incomplete FROM receipts WHERE received_at >= (?::date::timestamp AT TIME ZONE 'America/Sao_Paulo') AND received_at < (?::date::timestamp AT TIME ZONE 'America/Sao_Paulo')").bind(from,to),
+        db.prepare('SELECT id, category, day, amount, description, voided_at FROM finance_entries WHERE day>=? AND day<? ORDER BY day DESC, created_at DESC').bind(from,to),
+        db.prepare("SELECT COUNT(*) AS quantity, COALESCE(SUM((data->>'total')::integer),0) AS amount FROM orders WHERE status='pending' AND NOT EXISTS (SELECT 1 FROM stock_reservations WHERE order_id=orders.id AND expires_at<=now())"),
+        db.prepare("SELECT COUNT(*) AS quantity FROM orders WHERE status IN ('paid','preparing','ready','completed') AND NOT EXISTS (SELECT 1 FROM receipts WHERE order_id=orders.id)")
+      ]);
+      return json({receipts:receipts.results[0],entries:entries.results,pending:pending.results[0],legacy:legacy.results[0]});
+    }
+    requireValue(method==='PUT' && path!=='/api/admin/finance','Método indisponível.',405);
+    const value=await readBody(request);
+    const {id}=value;
+    requireValue(typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id),'Lançamento inválido.');
+    if(path==='/api/admin/finance/void'){
+      await db.prepare('UPDATE finance_entries SET voided_at=now(), voided_by=? WHERE id=? AND voided_at IS NULL').bind(user.id,id).run();
+    } else {
+      requireValue(['fee','expense','tax','refund'].includes(value.category),'Categoria inválida.');
+      const day=clean(value.day,10);
+      const date=new Date(day+'T00:00:00Z');
+      requireValue(/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(day)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day,'Informe uma data válida.');
+      const amount=cents(value.amount);
+      const description=clean(value.description,200);
+      requireValue(amount>0&&description,'Informe valor e descrição.');
+      await db.prepare('INSERT INTO finance_entries (id, category, day, amount, description, author_id) VALUES (?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING').bind(id,value.category,day,amount,description,user.id).run();
+    }
+    return json({ok:true});
+  }
+  if(path==='/api/admin/inventory' || path==='/api/admin/inventory/movement'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    requireValue(env.TAVERN_DATABASE==='postgres','O estoque requer o banco PostgreSQL.',503);
+    if(path==='/api/admin/inventory' && method==='GET'){
+      const [balances,movements]=await db.batch([
+        db.prepare('SELECT product_id, quantity, reserved, available, unit_cost FROM stock_balances'),
+        db.prepare('SELECT id, product_id, order_id, actor_id, kind, quantity, unit_cost, reason, created_at FROM stock_movements ORDER BY created_at DESC LIMIT 50')
+      ]);
+      return json({balances:balances.results,movements:movements.results});
+    }
+    requireValue(path==='/api/admin/inventory/movement' && method==='PUT','Método indisponível.',405);
+    const {id,productId,kind,quantity,unitCost,reason}=await readBody(request);
+    requireValue(typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id),'Movimento inválido.');
+    requireValue((await products(db)).some(product=>product.id===productId),'Produto não encontrado.',404);
+    requireValue(['entry','loss','adjustment','return'].includes(kind),'Tipo de movimento inválido.');
+    requireValue(Number.isSafeInteger(quantity)&&Math.abs(quantity)<=100000&&
+      (kind==='adjustment'||(kind==='loss'?quantity<0:quantity>0)),'Informe uma quantidade válida.');
+    if(unitCost!==null) requireValue(quantity>0&&kind!=='return','Custo permitido apenas em entradas ou ajustes positivos.');
+    const cost=unitCost===null?null:cents(unitCost);
+    const note=clean(reason,200);
+    requireValue(note,'Informe o motivo do movimento.');
+    await db.batch([
+      db.prepare('INSERT INTO inventory (product_id) VALUES (?) ON CONFLICT(product_id) DO NOTHING').bind(productId),
+      db.prepare('INSERT INTO stock_movements (id,product_id,actor_id,kind,quantity,unit_cost,reason) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM stock_movements WHERE id=?)').bind(id,productId,user.id,kind,quantity,cost,note,id)
+    ]);
+    return json({ok:true});
+  }
   if (path === '/api/admin/backup' || path === '/api/admin/catalog-file') {
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     if(method==='GET') {
-      if(path==='/api/admin/backup') return databaseBackup(db);
+      if(path==='/api/admin/backup') return databaseBackup(db,env.TAVERN_DATABASE==='postgres');
       return downloadJSON('catalog',{products:await products(db)});
     }
     if(method==='PUT' && path==='/api/admin/catalog-file') return importCatalog(request,db);
@@ -508,12 +658,13 @@ async function admin(request, env, path, method) {
     const current=Math.min(page,Math.max(1,Math.ceil(total/size)));
     const {results}=await db.prepare('SELECT id,status,created_at,data FROM orders'+where+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?')
       .bind(...args,size,(current-1)*size).all();
-    return json({orders:results.map(orderView),total,page:current,size});
+    const queues = await db.prepare("SELECT status, COUNT(*) AS quantity FROM orders WHERE status IN ('pending','paid','preparing','ready') GROUP BY status").all();
+    return json({orders:results.map(orderView),total,page:current,size,counts:Object.fromEntries(queues.results.map(row=>[row.status,row.quantity]))});
   }
   if (path === '/api/admin' && method === 'GET') {
     const allSettings = await config(db);
     const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
-    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions};
+    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,inventory:env.TAVERN_DATABASE==='postgres'};
     if (isAdmin) {
       const [items,users,coupons,ordered] = await Promise.all([
         products(db,true),
@@ -524,12 +675,26 @@ async function admin(request, env, path, method) {
         db.prepare(orderedProductIds).all()
       ]);
       const linked=new Set(ordered.results.map(row=>row.id));
-      Object.assign(data,{products:items.map(item=>({...item,hasOrders:linked.has(item.id)})),users:users.results,coupons:coupons.results,logistics});
+      Object.assign(data,{products:items.map(item=>({...item,hasOrders:linked.has(item.id)})),users:users.results,coupons:coupons.results,logistics,home:allSettings.home});
     }
     return json(data);
   }
   requireValue(method==='PUT','Método indisponível.',405);
   const value=await readBody(request);
+  if (path === '/api/admin/home') {
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    const featured = list(value.featured,4,60);
+    const available = new Set((await products(db)).map(product=>product.id));
+    requireValue(new Set(featured).size===featured.length && featured.every(id=>available.has(id)),'Selecione até quatro produtos diferentes.');
+    await writeSetting(db,'home',{
+      title:clean(value.title,100),
+      description:clean(value.description,360),
+      cta:clean(value.cta,40),
+      image:imageURL(value.image),
+      featured
+    });
+    return json({ok:true});
+  }
   if (path === '/api/admin/settings') {
     const scope = value.scope;
     requireValue(scopes.includes(scope) && permissions[scope]==='edit','Seu grupo não pode editar esta configuração.',403);
@@ -642,7 +807,15 @@ async function api(request, env, path) {
     return json({discount,subtotal});
   }
   const settings=await config(db);
-  if(path==='/api/catalog' && method==='GET') return json({products:(await products(db)).filter(p=>p.active),backgrounds:settings.backgrounds,delivery:settings.delivery!==null});
+  if(path==='/api/catalog' && method==='GET'){
+    const visible=(await products(db)).filter(p=>p.active);
+    if(env.TAVERN_DATABASE==='postgres'){
+      const {results}=await db.prepare('SELECT product_id, available FROM stock_balances').all();
+      const availability=new Map(results.map(row=>[row.product_id,row.available]));
+      for(const product of visible) if(availability.get(product.id)<=0) product.inStock=false;
+    }
+    return json({products:visible,backgrounds:settings.backgrounds,home:settings.home,delivery:settings.delivery!==null});
+  }
   if(path==='/api/quote' && method==='POST') {
     const value=await readBody(request);
     return json(quote(settings,value.method,clean(value.cep,20).replace(/\D/g,'')));
@@ -738,17 +911,27 @@ export default {
     const url=new URL(request.url);
     const path=url.pathname;
     try {
+      if(env.TAVERN_MAINTENANCE==='1' && path==='/migration-health' && request.method==='GET'){
+        try {
+          await postgresDatabase(env).prepare('SELECT id, data FROM products').all();
+          return json({ok:true});
+        } catch {
+          return json({ok:false},503);
+        }
+      }
       if(path==='/idade' && request.method==='POST') return await setAgeDecision(request,url);
       const adult=ageDecision(request)==='adult';
       if(path.startsWith('/api/')) {
+        if(env.TAVERN_MAINTENANCE==='1' && request.method!=='GET') return json({error:'A loja está em manutenção. Tente novamente em alguns minutos.'},503);
         if(!adult) return json({error:'Confirme sua idade para acessar o Tavernáculo.'},403);
-        return await api(request,env,path);
+        const runtime = env.TAVERN_DATABASE==='postgres' ? Object.assign(Object.create(env),{DB:postgresDatabase(env)}) : env;
+        return await api(request,runtime,path);
       }
       if(path.startsWith('/media/') && (adult || path==='/media/logo')) {
         const image=images[path.slice(7)];
         if(typeof image==='string') return new Response(Uint8Array.from(atob(image),c=>c.charCodeAt(0)),{headers:{...headers,'Content-Type':'image/webp','Cache-Control':'public, max-age=3600'}});
       }
-      const files={'/style.css':['style.css','text/css'],'/app.js':['app.js','text/javascript']};
+      const files={'/style.css':['style.css','text/css'],'/app.js':['app.js','text/javascript'],'/catalog-excel.js':['catalog-excel.js','text/javascript'],'/exceljs.js':['exceljs.js','text/javascript']};
       const asset=files[path];
       if(asset) return new Response(web[asset[0]],{headers:{...headers,'Content-Type':asset[1]+'; charset=utf-8'}});
       if(path.startsWith('/media/')) return new Response(null,{status:404,headers:ageResponseHeaders});

@@ -21,6 +21,22 @@ function syncCart() {
   document.querySelector('#bag-count').textContent=Object.values(cart).reduce((n,q)=>n+q,0);
 }
 syncCart();
+let excelLoading;
+function loadCatalogExcel() {
+  const loadScript = src => new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=src;
+    script.onload=resolve;
+    script.onerror=()=>reject(new Error('Não foi possível carregar o leitor de planilhas.'));
+    document.head.append(script);
+  });
+  excelLoading??=(async()=>{
+    if(!window.ExcelJS) await loadScript('/exceljs.js');
+    await loadScript('/catalog-excel.js');
+    return window.catalogExcel;
+  })().catch(error=>{excelLoading=undefined;throw error;});
+  return excelLoading;
+}
 async function api(path,method='GET',data) {
   const headers={};
   if(data) headers['Content-Type']='application/json';
@@ -69,13 +85,43 @@ function searchMatches(query, fields) {
   const text = norm(fields.filter(Boolean).join(' '));
   return norm(query).trim().split(/\s+/).every(word => text.includes(word));
 }
+const homeDefaults = {
+  title:'A vitrine do Tavernáculo',
+  description:'Explore bebidas artesanais de diferentes marcas e os petiscos congelados do Tavernáculo. Encontre a próxima harmonização para a sua mesa.',
+  cta:'Ver catálogo'
+};
+function homeCover(home, preview=false) {
+  return `<section class="hero home-cover">
+    ${home.image ? '<img class="home-cover-image" src="'+esc(home.image)+'" alt="">' : ''}
+    <div class="wrap">
+      <p class="kicker">Cervejas e bebidas artesanais</p>
+      <${preview?'h3':'h1'}>${esc(home.title||homeDefaults.title)}</${preview?'h3':'h1'}>
+      <p>${esc(home.description||homeDefaults.description)}</p>
+      <div class="actions">${preview?'<span class="button primary">'+esc(home.cta||homeDefaults.cta)+'</span>':'<a class="button primary" href="#catalogo">'+esc(home.cta||homeDefaults.cta)+'</a><a class="button" href="/mapa">Explorar mapa de sabores</a>'}</div>
+    </div>
+  </section>`;
+}
+function aboutPage() {
+  document.title='Sobre o Tavernáculo';
+  document.querySelector('header a[href="/sobre"]').setAttribute('aria-current','page');
+  page(`<section class="home-cover about-cover">
+    <img class="home-cover-image" src="/media/bg-tavernaculo" alt="">
+    <div class="wrap section"><p class="kicker">Onde o rústico é sagrado</p>
+      <h1>Sobre o Tavernáculo</h1>
+      <p>O Tavernáculo reúne bebidas artesanais e petiscos para compartilhar à mesa. A proposta é descobrir novos sabores, conhecer quem está por trás de cada rótulo e encontrar uma boa harmonização para cada ocasião.</p>
+    </div>
+  </section>
+  <section class="wrap section">
+    <h2>As marcas da casa</h2>
+    <p>Explore as cervejas da Brasiliano e da Valirian, as bebidas da S2M e a seleção de petiscos do Tavernáculo.</p>
+    <div class="actions"><a class="button primary" href="/marcas">Conhecer as marcas</a><a class="button" href="/#catalogo">Ver catálogo</a></div>
+  </section>`);
+}
 function shop() {
-  main.innerHTML = `
-    <section class="hero"><div class="wrap">
-      <p class="kicker">Cervejas e bebidas artesanais</p><h1>A vitrine do<br>Tavernáculo</h1>
-      <p>Explore bebidas artesanais de diferentes marcas e os petiscos congelados do Tavernáculo. Encontre a próxima harmonização para a sua mesa.</p>
-      <div class="actions"><a class="button primary" href="#catalogo">Ver catálogo</a><a class="button" href="/mapa">Explorar mapa de sabores</a></div>
-    </div></section>
+  const home=store.home??{};
+  const featured=(home.featured??[]).map(id=>store.products.find(product=>product.id===id)).filter(Boolean);
+  main.innerHTML = `${homeCover(home)}
+    ${featured.length?'<section class="wrap section"><h2>Destaques</h2><div class="grid">'+cards(featured)+'</div></section>':''}
     <section id="catalogo" class="wrap section">
       <h2>Catálogo</h2>
       <div class="catalog-tools">
@@ -256,13 +302,60 @@ function brandsPage(slug) {
     </div>`;
   if(location.hash==='#produtos-da-marca') main.querySelector('#produtos-da-marca').scrollIntoView();
 }
+const beerColors = [
+  [0, 'Amarelo-palha', '#f5e4a0'],
+  [4, 'Amarelo-palha', '#f5d75f'],
+  [8, 'Dourada', '#e9aa2e'],
+  [13, 'Dourada', '#d98a18'],
+  [18, 'Âmbar', '#c16917'],
+  [24, 'Cobre avermelhado', '#a03c18'],
+  [32, 'Cobre avermelhado', '#79270f'],
+  [42, 'Castanha', '#582710'],
+  [60, 'Castanha escura', '#38190d'],
+  [90, 'Quase preta', '#22120d']
+];
+function beerEbc(product) {
+  if (product.category !== 'Cervejas') return null;
+  if (product.ebc !== undefined) return product.ebc;
+  const value = product.specs?.find(spec => spec.label.trim().toUpperCase() === 'EBC')?.val;
+  const number = value?.trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:EBC)?$/i)?.[1];
+  return number === undefined ? null : Number(number.replace(',', '.'));
+}
+function beerColorBadge(ebc) {
+  if (!Number.isFinite(ebc) || ebc < 0) return '';
+  const upperIndex = beerColors.findIndex(stop => stop[0] > ebc);
+  const low = beerColors[upperIndex < 0 ? beerColors.length - 1 : upperIndex - 1];
+  const high = upperIndex < 0 ? low : beerColors[upperIndex];
+  const mix = high[0] === low[0] ? 0 : (ebc - low[0]) / (high[0] - low[0]);
+  const color = '#' + [1,3,5].map(index => {
+    const a = parseInt(low[2].slice(index,index+2),16);
+    const b = parseInt(high[2].slice(index,index+2),16);
+    return Math.round(a + (b-a)*mix).toString(16).padStart(2,'0');
+  }).join('');
+  return `<div class="beer-color">
+    <svg class="beer-glass" width="78" height="120" viewBox="0 0 80 124" aria-hidden="true">
+      <defs>
+        <linearGradient id="beer-shade"><stop stop-color="#210b02" stop-opacity=".65"/><stop offset=".35" stop-color="#260a02" stop-opacity=".19"/><stop offset=".77" stop-color="#ffd379" stop-opacity=".27"/><stop offset="1" stop-color="#210b02" stop-opacity=".65"/></linearGradient>
+        <linearGradient id="beer-foam" x2="0" y2="1"><stop stop-color="#fff7e7"/><stop offset="1" stop-color="#d3a775"/></linearGradient>
+      </defs>
+      <ellipse cx="40" cy="117" rx="25" ry="4" fill="#070301" opacity=".5"/>
+      <path d="M9 18 Q40 12 71 18 L61 103 Q60 114 55 115 Q40 119 25 115 Q20 114 19 103Z" fill="#f6e3ce" fill-opacity=".15" stroke="#e7cdb0" stroke-opacity=".75"/>
+      <path d="M11 21 Q40 17 69 21 L59 103 Q58 109 54 110 Q40 113 26 110 Q22 109 21 103Z" fill="${color}"/>
+      <path d="M11 21 Q40 17 69 21 L59 103 Q58 109 54 110 Q40 113 26 110 Q22 109 21 103Z" fill="url(#beer-shade)"/>
+      <path d="M10 20 Q9 13 17 12 Q21 6 29 9 Q38 3 47 8 Q55 5 61 10 Q70 10 71 20 L69 31 Q41 36 12 31Z" fill="url(#beer-foam)"/>
+      <path d="M16 23 L25 101 M65 25 L57 101 M25 112 Q40 116 55 112" fill="none" stroke="#fff2d7" stroke-opacity=".54" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M20 36 L26 76" stroke="#fff9e7" stroke-opacity=".19" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    <div><strong>Cor no copo</strong><span>${low[1]}</span><small>${ebc.toLocaleString('pt-BR')} EBC · estimativa</small></div>
+  </div>`;
+}
 function product(id) {
   const p=store.products.find(p=>p.id===id);
   if(!p) return page('<h1>Produto indisponível</h1>');
   const bg=store.backgrounds[p.brand];
   main.classList.add('product-page');
   if(bg) main.style.setProperty('--back','url('+JSON.stringify(bg)+')');
-  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div><p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.category==='Gastronomia'?'<p><a class="button" href="/mapa?q='+encodeURIComponent(p.name)+'">O que beber com este petisco?</a></p>':'')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
+  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div>'+beerColorBadge(beerEbc(p))+'<p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.category==='Gastronomia'?'<p><a class="button" href="/mapa?q='+encodeURIComponent(p.name)+'">O que beber com este petisco?</a></p>':'')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
   let index=0;
   function slide(step){
     index=(index+step+p.photos.length)%p.photos.length;
@@ -749,18 +842,52 @@ async function admin() {
   const content=main.querySelector('#admin-content');
   let tab='orders';
   const statusLabel = status => data.statuses[status];
-  const actionNames={paid:'Confirmar pagamento',preparing:'Marcar em preparo',completed:'Concluir pedido',cancelled:'Cancelar pedido'};
+  const actionNames={paid:'Confirmar pagamento',preparing:'Marcar em preparo',ready:'Marcar como pronto',completed:'Concluir pedido',cancelled:'Cancelar pedido'};
   function orders(items){
-    return items.map(order=>'<article class="panel"><h3>'+esc(order.name)+'</h3><p class="muted">'+esc(statusesDate.format(new Date(order.createdAt)))+' · '+esc(order.id)+'</p><p><strong>'+esc(statusLabel(order.status))+'</strong> · '+money(order.total)+'</p><p>'+esc(order.phone)+' · '+esc(order.freight.name)+' '+esc(order.freight.cep||'')+(order.address?' · '+esc(order.address):'')+' · Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p><ul>'+order.items.map(p=>'<li>'+p.quantity+' × '+esc(p.name)+' · '+money(p.price)+'</li>').join('')+'</ul><div class="actions">'+(data.transitions[order.status]||[]).map(status=>'<button data-order="'+esc(order.id)+'" data-status="'+status+'">'+actionNames[status]+'</button>').join('')+'</div></article>').join('');
+    return items.map(order=>'<article class="panel"><h3>'+esc(order.name)+'</h3><p class="muted">'+esc(statusesDate.format(new Date(order.createdAt)))+' · '+esc(order.id)+'</p><p><strong>'+esc(order.status==='ready'?(order.freight.name==='Retirada no Tavernáculo'?'Pronto para retirada':'Pronto para envio'):statusLabel(order.status))+'</strong> · '+money(order.total)+'</p><p>'+esc(order.phone)+' · '+esc(order.freight.name)+' '+esc(order.freight.cep||'')+(order.address?' · '+esc(order.address):'')+' · Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p><ul>'+order.items.map(p=>'<li>'+p.quantity+' × '+esc(p.name)+' · '+money(p.price)+'</li>').join('')+'</ul><div class="actions">'+(data.transitions[order.status]||[]).map(status=>'<button data-order="'+esc(order.id)+'" data-status="'+status+'">'+actionNames[status]+'</button>').join('')+'</div></article>').join('');
   }
   function options(list,value) {
     return list.map(item=>'<option '+(item===value?'selected':'')+'>'+esc(item)+'</option>').join('');
   }
   function productForm(p={}){
-    return '<form class="stack" data-product="'+esc(p.id)+'"><div class="row"><label>Nome<input name="name" required value="'+esc(p.name)+'"></label><label>Marca<select name="brand">'+options(brands,p.brand||'Tavernáculo')+'</select></label><label>Categoria<select name="category">'+options(categories,p.category)+'</select></label><label>Estilo<input name="style" value="'+esc(p.style)+'"></label><label>Perfil de sabor<input name="profile" value="'+esc(p.profile)+'"></label></div><label>Descrição<textarea name="description" rows="3" required>'+esc(p.description)+'</textarea></label><label>Harmonizações (uma por linha)<textarea name="pairings" rows="3">'+esc((p.pairings||[]).join('\n'))+'</textarea></label><label>Ficha técnica (campo: valor, um por linha)<textarea name="specs" rows="4">'+esc((p.specs||[]).map(spec=>spec.label+': '+spec.val).join('\n'))+'</textarea></label><label>Notas sensoriais (uma por linha)<textarea name="sensory" rows="3">'+esc((p.sensory||[]).join('\n'))+'</textarea></label><label>Imagens (até oito, uma por linha, com link HTTPS)<textarea name="photos" rows="2">'+esc((p.photos||[]).join('\n'))+'</textarea></label><div class="row"><label>Preço normal em R$<input name="price" type="number" min="0" step=".01" value="'+(p.price==null?'':p.price/100)+'"></label><label>Preço promocional em R$<input name="promo" type="number" min="0" step=".01" value="'+(p.promo==null?'':p.promo/100)+'"></label></div><label class="check"><input name="illustrative" type="checkbox" '+(p.illustrative?'checked':'')+'> Identificar galeria como imagem ilustrativa</label><label class="check"><input name="artwork" type="checkbox" '+(p.artwork?'checked':'')+'> Identificar galeria como arte do rótulo</label><label class="check"><input name="active" type="checkbox" '+(p.active!==false?'checked':'')+'> Exibir no catálogo</label><label class="check"><input name="seasonal" type="checkbox" '+(p.seasonal?'checked':'')+'> Exibir selo Sazonal</label><label class="check"><input name="inStock" type="checkbox" '+(p.inStock!==false?'checked':'')+'> Em estoque</label><button class="primary">Salvar produto</button></form>';
+    const isBeer = (p.category ?? categories[0]) === 'Cervejas';
+    const ebc = beerEbc(p);
+    const colorFields = `<fieldset class="beer-color-fields" data-beer-color ${isBeer?'':'hidden disabled'}>
+      <label>EBC estimado da receita<input name="ebc" type="number" min="0" max="1000" step="any" value="${esc(ebc)}"></label>
+      <div data-beer-preview>${beerColorBadge(ebc)}</div>
+    </fieldset>`;
+    return '<form class="stack" data-product="'+esc(p.id)+'"><div class="row"><label>Nome<input name="name" required value="'+esc(p.name)+'"></label><label>Marca<select name="brand">'+options(brands,p.brand||'Tavernáculo')+'</select></label><label>Categoria<select name="category">'+options(categories,p.category)+'</select></label><label>Estilo<input name="style" value="'+esc(p.style)+'"></label><label>Perfil de sabor<input name="profile" value="'+esc(p.profile)+'"></label></div><label>Descrição<textarea name="description" rows="3" required>'+esc(p.description)+'</textarea></label><label>Harmonizações (uma por linha)<textarea name="pairings" rows="3">'+esc((p.pairings||[]).join('\n'))+'</textarea></label><label>Ficha técnica (campo: valor, um por linha)<textarea name="specs" rows="4">'+esc((p.specs||[]).map(spec=>spec.label+': '+spec.val).join('\n'))+'</textarea></label>'+colorFields+'<label>Notas sensoriais (uma por linha)<textarea name="sensory" rows="3">'+esc((p.sensory||[]).join('\n'))+'</textarea></label><label>Imagens (até oito, uma por linha, com link HTTPS)<textarea name="photos" rows="2">'+esc((p.photos||[]).join('\n'))+'</textarea></label><div class="row"><label>Preço normal em R$<input name="price" type="number" min="0" step=".01" value="'+(p.price==null?'':p.price/100)+'"></label><label>Preço promocional em R$<input name="promo" type="number" min="0" step=".01" value="'+(p.promo==null?'':p.promo/100)+'"></label></div><label class="check"><input name="illustrative" type="checkbox" '+(p.illustrative?'checked':'')+'> Identificar galeria como imagem ilustrativa</label><label class="check"><input name="artwork" type="checkbox" '+(p.artwork?'checked':'')+'> Identificar galeria como arte do rótulo</label><label class="check"><input name="active" type="checkbox" '+(p.active!==false?'checked':'')+'> Exibir no catálogo</label><label class="check"><input name="seasonal" type="checkbox" '+(p.seasonal?'checked':'')+'> Exibir selo Sazonal</label><label class="check"><input name="inStock" type="checkbox" '+(p.inStock!==false?'checked':'')+'> Em estoque</label><button class="primary">Salvar produto</button></form>';
   }
   function selectOptions(labels,current) {
     return Object.entries(labels).map(([value,label])=>'<option value="'+value+'" '+(value===current?'selected':'')+'>'+esc(label)+'</option>').join('');
+  }
+  function homeFields(fields) {
+    return {
+      title:fields.title.value, description:fields.description.value,
+      cta:fields.cta.value, image:fields.image.value.trim(),
+      featured:[...fields.featured.selectedOptions].map(option=>option.value)
+    };
+  }
+  function homeSettings(){
+    const home=data.home??{};
+    const featured=home.featured??[];
+    const items=data.products.filter(product=>!product.deleted);
+    const options=items.map(product=>'<option value="'+esc(product.id)+'" '+(featured.includes(product.id)?'selected':'')+'>'+esc(product.name+' · '+product.brand)+(product.active?'':' (oculto)')+'</option>').join('');
+    return `<form class="panel stack" id="home-settings">
+      <h2>Página inicial</h2>
+      <label>Título<input name="title" maxlength="100" value="${esc(home.title)}" placeholder="${esc(homeDefaults.title)}"></label>
+      <label>Descrição<textarea name="description" rows="3" maxlength="360" placeholder="${esc(homeDefaults.description)}">${esc(home.description)}</textarea></label>
+      <label>Texto do botão do catálogo<input name="cta" maxlength="40" value="${esc(home.cta)}" placeholder="${esc(homeDefaults.cta)}"></label>
+      <label>Imagem de capa<input name="image" value="${esc(home.image)}" maxlength="1200" placeholder="Link HTTPS ou vazio para manter a capa padrão"></label>
+      <label>Destaques (até 4 produtos)<select name="featured" multiple size="6">${options}</select></label>
+      <button class="primary" type="submit">Salvar página inicial</button>
+      <section aria-label="Prévia da página inicial"><h3>Prévia</h3><div data-home-preview>${homePreview(home)}</div></section>
+    </form>`;
+  }
+  function homePreview(home) {
+    const names=(home.featured??[]).map(id=>data.products.find(product=>product.id===id && product.active && !product.deleted)?.name).filter(Boolean);
+    const image=/^(https:\/\/|\/media\/[a-z0-9-]+$)/i.test(home.image??'')?home.image:'';
+    return homeCover({...home,image},true)+(names.length?'<p class="muted">Destaques · '+names.map(esc).join(' · ')+'</p>':'');
   }
   function settings(){
     const inputs={
@@ -818,16 +945,16 @@ async function admin() {
   function backup(){
     return `<section class="panel stack">
       <h2>Backup do banco de dados</h2>
-      <p>Baixe uma cópia JSON dos produtos, pedidos, contas, cupons e configurações da loja. O arquivo contém dados cadastrais de clientes.</p>
+      <p>Baixe uma cópia JSON dos produtos, pedidos, contas, cupons, configurações, estoque e financeiro. O arquivo contém dados cadastrais de clientes.</p>
       <div><a class="button" href="/api/admin/backup" download>Baixar backup do banco</a></div>
     </section>
     <section class="panel stack">
       <h2>Importar e exportar catálogo</h2>
       <p>Exporte o catálogo para editar e importar de volta. Mantenha o identificador para atualizar o registro original. Sem um identificador correspondente, a busca usa a marca e o nome. Produtos ausentes no arquivo são preservados.</p>
-      <div><a class="button" href="/api/admin/catalog-file" download>Exportar catálogo JSON</a></div>
+      <div class="actions"><button type="button" data-export-excel>Exportar catálogo Excel</button><a class="button" href="/api/admin/catalog-file" download>Exportar catálogo JSON</a></div>
       <form id="catalog-import" class="stack">
-        <label>Arquivo do catálogo (JSON)<input name="file" type="file" accept=".json,application/json" required></label>
-        <p class="muted">Até 500 produtos por arquivo. Preços no JSON são em centavos.</p>
+        <label>Arquivo do catálogo (Excel ou JSON)<input name="file" type="file" accept=".xlsx,.json,application/json" required></label>
+        <p class="muted">Até 500 produtos por arquivo. Use a aba Catálogo e preserve a coluna SKU. Preços no Excel são em reais.</p>
         <div class="actions"><button type="submit" class="primary">Analisar arquivo</button><button type="button" data-import-confirm hidden>Confirmar importação</button></div>
         <p class="message" role="status"></p><div data-import-preview></div>
       </form>
@@ -849,7 +976,7 @@ async function admin() {
     input.disabled=true;
     try{
       if(file.size>740000) throw new Error('Arquivo grande demais. Divida o catálogo em arquivos menores.');
-      const data=JSON.parse(await file.text());
+      const data=/\.xlsx$/i.test(file.name)?await (await loadCatalogExcel()).read(file):JSON.parse(await file.text());
       const result=await api('admin/catalog-file','PUT',{file:data,confirmation:confirm?form.dataset.confirmation:undefined});
       if(confirm){
         confirmButton.hidden=true;
@@ -885,8 +1012,20 @@ async function admin() {
     }).join('');
   }
   const pageSize=12;
-  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',access:'',page:1},orders:{q:'',status:'',page:1},coupons:{q:'',status:'',page:1}};
+  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',access:'',page:1},orders:{q:'',status:'pending',page:1},coupons:{q:'',status:'',page:1}};
   const availableStatus={all:'Incluir a lixeira',active:'Na vitrine',out:'Fora de estoque',hidden:'Ocultos',seasonal:'Sazonais',deleted:'Lixeira'};
+  const orderQueues = {
+    pending:'Novos', paid:'Pagos', preparing:'Em preparo', ready:'Prontos',
+    completed:'Concluídos', cancelled:'Cancelados', all:'Todos'
+  };
+  function orderQueueTabs() {
+    return '<div class="actions order-queues" role="group" aria-label="Filtrar pedidos por etapa">'+
+      Object.entries(orderQueues).map(([status,label])=>{
+        const selected = listState.orders.status === (status==='all'?'':status);
+        return '<button type="button" data-order-queue="'+status+'" aria-pressed="'+selected+'">'+
+          label+'<span data-queue-count></span></button>';
+      }).join('')+'</div>';
+  }
   function filters(key) {
     const state=listState[key];
     const labels={
@@ -898,9 +1037,9 @@ async function admin() {
     const [label,placeholder,filterLabel,defaultLabel,values]=labels[key];
     const dropdown=(name,title,first,choices)=>'<label>'+title+'<select data-list-field="'+name+'"><option value="">'+first+'</option>'+selectOptions(choices,state[name])+'</select></label>';
     return '<section class="admin-directory"><div class="admin-filters"><label>'+label+'<input type="search" data-list-field="q" value="'+esc(state.q)+'" placeholder="'+placeholder+'"></label>'+
-      dropdown('status',filterLabel,defaultLabel,values)+(key==='products'?dropdown('brand','Marca','Todas as marcas',Object.fromEntries(brands.map(b=>[b,b])))+
+      (key==='orders'?'':dropdown('status',filterLabel,defaultLabel,values))+(key==='products'?dropdown('brand','Marca','Todas as marcas',Object.fromEntries(brands.map(b=>[b,b])))+
       dropdown('category','Categoria','Todas as categorias',Object.fromEntries(categories.map(c=>[c,c]))):'')+(key==='users'?dropdown('access','Acesso','Todos os acessos',{active:'Ativo',blocked:'Bloqueado',banned:'Banido'}):'')+
-      '</div><p id="admin-count" class="muted" role="status"></p><div id="admin-results"></div><div id="admin-pagination" class="actions"></div></section>';
+      '</div>'+(key==='orders'?orderQueueTabs():'')+'<p id="admin-count" class="muted" role="status"></p><div id="admin-results"></div><div id="admin-pagination" class="actions"></div></section>';
   }
   function localList(key,state) {
     if(key==='products'){
@@ -932,6 +1071,12 @@ async function admin() {
         if(request!==listRequest) return;
         ({total,orders:items}=result);
         state.page=result.page;
+        for (const button of content.querySelectorAll('[data-order-queue]')) {
+          const status = button.dataset.orderQueue;
+          if (['pending','paid','preparing','ready'].includes(status)) {
+            button.querySelector('[data-queue-count]').textContent=' ('+(result.counts?.[status]??0)+')';
+          }
+        }
       } catch(error){if(request===listRequest) counter.textContent=error.message;return;}
     } else {
       const filtered=localList(key,state);
@@ -945,12 +1090,87 @@ async function admin() {
     const pages=Math.ceil(total/pageSize);
     pagination.innerHTML=pages>1?'<button type="button" data-list-page="-1" '+(state.page===1?'disabled':'')+'>Anterior</button><span>Página '+state.page+' de '+pages+'</span><button type="button" data-list-page="1" '+(state.page===pages?'disabled':'')+'>Próxima</button>':'';
   }
-  const tabs={orders:'Pedidos',products:'Produtos',settings:'Configurações',coupons:'Cupons',users:'Usuários',permissions:'Permissões',backup:'Backup e catálogo'};
+  const movementLabels={entry:'Entrada',loss:'Perda',adjustment:'Ajuste',return:'Devolução',sale:'Venda'};
+  async function drawInventory(){
+    const section=content.querySelector('[data-inventory]');
+    try {
+      const {balances,movements}=await api('admin/inventory');
+      if(!section.isConnected) return;
+      const labels=new Map(data.products.map(product=>[product.id,product.name]));
+      const options=data.products.filter(product=>!product.deleted).map(product=>
+        '<option value="'+esc(product.id)+'">'+esc(product.name+' · '+product.brand)+'</option>').join('');
+      section.innerHTML=`<h2>Estoque</h2>
+      <p>O controle começa no primeiro movimento de cada produto. Pedidos novos reservam unidades por 24 horas e a confirmação do pagamento dá baixa. Registre devoluções de pedidos pagos quando as unidades voltarem ao estoque.</p>
+      <form id="stock-movement" class="panel stack" data-id="${crypto.randomUUID()}">
+        <div class="row">
+          <label>Produto<select name="productId" required><option value="">Selecione</option>${options}</select></label>
+          <label>Movimento<select name="kind">${selectOptions({entry:'Entrada',loss:'Perda',adjustment:'Ajuste (+/−)',return:'Devolução'},'entry')}</select></label>
+          <label>Quantidade<input name="quantity" type="number" step="1" min="-100000" max="100000" required></label>
+          <label>Custo unitário (R$)<input name="unitCost" type="number" step=".01" min="0" placeholder="Opcional"></label>
+        </div>
+        <label>Motivo ou referência<input name="reason" maxlength="200" required></label>
+        <button type="submit" class="primary">Registrar movimento</button>
+      </form>
+      <h3>Saldos</h3>
+      ${balances.length?'<ul>'+balances.map(item=>'<li><strong>'+esc(labels.get(item.product_id)??item.product_id)+'</strong> · '+item.available+' disponíveis · '+item.reserved+' reservadas · '+item.quantity+' físicas</li>').join('')+'</ul>':'<p>Nenhum produto com estoque registrado.</p>'}
+      <h3>Movimentos recentes</h3>
+      ${movements.length?'<ul>'+movements.map(item=>'<li>'+esc(statusesDate.format(new Date(item.created_at)))+' · '+esc(labels.get(item.product_id)??item.product_id)+' · '+esc(movementLabels[item.kind])+' · '+item.quantity+' un. '+(item.reason?'· '+esc(item.reason):'')+(item.order_id?' · Pedido '+esc(item.order_id):'')+'</li>').join('')+'</ul>':'<p>Nenhum movimento registrado.</p>'}`;
+    } catch(error){section.textContent=error.message;}
+  }
+  const financeLabels={fee:'Taxa',expense:'Despesa',tax:'Imposto',refund:'Estorno'};
+  const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+  let financeMonth=today().slice(0,7);
+  let financeRequest=0;
+  async function drawFinance(){
+    const section=content.querySelector('[data-finance]');
+    const request=++financeRequest;
+    try {
+      const report=await api('admin/finance?month='+encodeURIComponent(financeMonth));
+      if(!section.isConnected||request!==financeRequest) return;
+      const {receipts,entries,pending,legacy}=report;
+      const total=category=>entries.filter(entry=>entry.category===category&&!entry.voided_at)
+        .reduce((sum,entry)=>sum+entry.amount,0);
+      const charges=total('fee')+total('expense')+total('tax')+total('refund');
+      const result=receipts.received-receipts.cost-charges;
+      const metrics=[
+        ['Vendas brutas',receipts.gross],['Descontos',-receipts.discount],['Frete recebido',receipts.freight],
+        ['Estornos',-total('refund')],['Receita líquida',receipts.received-total('refund')],
+        ['Custo de produtos registrado',-receipts.cost],['Taxas',-total('fee')],
+        ['Impostos',-total('tax')],['Despesas',-total('expense')],['Resultado apurado',result]
+      ];
+      section.innerHTML=`<h2>Financeiro</h2>
+      <label>Mês de referência<input type="month" data-finance-month value="${esc(financeMonth)}" min="2000-01" max="2099-12" required></label>
+      <div class="row">
+        <p><strong>${money(receipts.received)}</strong> recebidos no mês · ${receipts.quantity} pedidos</p>
+        <p><strong>${money(pending.amount)}</strong> a receber · ${pending.quantity} pedidos em aberto</p>
+        <p><strong>${money(charges)}</strong> em saídas registradas no mês</p>
+      </div>
+      <h3>DRE gerencial</h3>
+      <p class="muted">Vendas pelo mês da confirmação do pagamento. Saídas pela data lançada.</p>
+      ${receipts.incomplete?'<p><strong>Resultado parcial.</strong> '+receipts.incomplete+' pedido(s) sem custo completo de estoque.</p>':''}
+      ${legacy.quantity?'<p class="muted">'+legacy.quantity+' pedido(s) histórico(s) sem data de recebimento ficaram fora do cálculo.</p>':''}
+      <dl>${metrics.map(([label,value])=>'<dt>'+label+'</dt><dd>'+money(value)+'</dd>').join('')}</dl>
+      <form id="finance-entry" class="panel stack" data-id="${crypto.randomUUID()}">
+        <h3>Registrar saída</h3>
+        <div class="row">
+          <label>Categoria<select name="category">${selectOptions(financeLabels,'expense')}</select></label>
+          <label>Data<input type="date" name="day" value="${esc(financeMonth===today().slice(0,7)?today():financeMonth+'-01')}" required></label>
+          <label>Valor (R$)<input type="number" name="amount" min=".01" step=".01" required></label>
+        </div>
+        <label>Descrição ou referência do pedido<input name="description" maxlength="200" required></label>
+        <button type="submit" class="primary">Registrar saída</button>
+      </form>
+      <h3>Lançamentos do mês</h3>
+      ${entries.length?entries.map(entry=>'<article class="panel"><p>'+esc(entry.day.split('-').reverse().join('/'))+' · '+esc(financeLabels[entry.category])+' · '+money(entry.amount)+' · '+esc(entry.description)+'</p>'+
+        (entry.voided_at?'<p class="muted">Anulado</p>':'<button type="button" data-void-entry="'+esc(entry.id)+'">Anular lançamento</button>')+'</article>').join(''):'<p>Nenhuma saída registrada.</p>'}`;
+    } catch(error){if(section.isConnected&&request===financeRequest) section.textContent=error.message;}
+  }
+  const tabs={orders:'Pedidos',products:'Produtos',inventory:'Estoque',finance:'Financeiro',home:'Página inicial',settings:'Configurações',coupons:'Cupons',users:'Usuários',permissions:'Permissões',backup:'Backup e catálogo'};
   function draw(message=''){
-    const visible=data.role==='admin'?Object.keys(tabs):['orders',...(Object.values(data.permissions).some(p=>p!=='none')?['settings']:[])];
+    const visible=data.role==='admin'?Object.keys(tabs).filter(key=>!['inventory','finance'].includes(key)||data.inventory):['orders',...(Object.values(data.permissions).some(p=>p!=='none')?['settings']:[])];
     if(!visible.includes(tab)) tab='orders';
     clearTimeout(searchTimer);
-    const body=listState[tab]?filters(tab):{settings,permissions,backup}[tab]();
+    const body=listState[tab]?filters(tab):{home:homeSettings,settings,permissions,backup,finance:()=>'<section class="panel stack" data-finance>Carregando financeiro…</section>',inventory:()=>'<section class="panel stack" data-inventory>Carregando estoque…</section>'}[tab]();
     const forms={
       products:()=>'<button type="button" class="primary" data-new-product>Adicionar produto</button>',
       coupons:()=>'<details class="panel"><summary>Criar cupom</summary>'+couponForm()+'</details>'
@@ -963,10 +1183,20 @@ async function admin() {
       importForm.querySelector('[data-import-preview]').replaceChildren();
       importForm.querySelector('[data-import-confirm]').hidden=true;
     };
-    renderList();
+    if(tab==='inventory') drawInventory();
+    else if(tab==='finance') drawFinance();
+    else renderList();
   }
   content.oninput=event=>{
     const field=event.target;
+    if(field.form?.id==='home-settings'){
+      field.form.querySelector('[data-home-preview]').innerHTML=homePreview(homeFields(field.form.elements));
+      return;
+    }
+    if(field.matches('[data-product] [name="ebc"]')){
+      field.form.querySelector('[data-beer-preview]').innerHTML=beerColorBadge(field.validity.valid?field.valueAsNumber:null);
+      return;
+    }
     if(field.dataset.listField!=='q') return;
     listState[tab].q=field.value;
     listState[tab].page=1;
@@ -978,11 +1208,20 @@ async function admin() {
   };
   content.onchange=event=>{
     const field=event.target;
+    if(field.hasAttribute('data-finance-month')&&field.value&&field.validity.valid){
+      financeMonth=field.value;
+      drawFinance();
+      return;
+    }
     if(field.dataset.listField && field.dataset.listField!=='q'){
       listState[tab][field.dataset.listField]=field.value;
       listState[tab].page=1;
       clearTimeout(searchTimer);
       renderList();
+    }
+    if(field.matches('[data-product] [name="category"]')){
+      const group=field.form.querySelector('[data-beer-color]');
+      group.hidden=group.disabled=field.value!=='Cervejas';
     }
     const restriction=field.closest('form[data-restriction]');
     if(restriction && ['kind','duration'].includes(field.name)){
@@ -1023,10 +1262,35 @@ async function admin() {
     if(button.hasAttribute('data-import-confirm')){if(await importFrom(button.form,true)) data=await api('admin');return;}
     if(button.dataset.tab){tab=button.dataset.tab;draw();return;}
     try{
+      if(button.hasAttribute('data-export-excel')){
+        button.disabled=true;
+        try {
+          const excel=await loadCatalogExcel();
+          await excel.download(data.products.filter(product=>!product.deleted));
+        } finally { button.disabled=false; }
+        return;
+      }
       if(button.hasAttribute('data-refresh')){data=await api('admin');draw();return;}
+      if(button.dataset.orderQueue){
+        const state=listState.orders;
+        state.status=button.dataset.orderQueue==='all'?'':button.dataset.orderQueue;
+        state.page=1;
+        clearTimeout(searchTimer);
+        for (const queue of content.querySelectorAll('[data-order-queue]')) {
+          queue.setAttribute('aria-pressed',String(queue===button));
+        }
+        await renderList();
+        return;
+      }
       if(button.dataset.listPage){
         listState[tab].page+=Number(button.dataset.listPage);
         await renderList();
+        return;
+      }
+      if(button.dataset.voidEntry){
+        if(!confirm('Anular este lançamento financeiro?')) return;
+        button.disabled=true;
+        await update('finance/void',{id:button.dataset.voidEntry});
         return;
       }
       if(button.dataset.removeProduct || button.dataset.restore){
@@ -1047,13 +1311,23 @@ async function admin() {
     e.preventDefault();
     const form=e.target;
     if(form.id==='catalog-import'){await importFrom(form);return;}
-    const submit=form.querySelector('button[type=submit]');
+    const submit=form.querySelector('button[type=submit], button:not([type])');
     submit.disabled=true;
     const fields=form.elements;
     const amount=name=>fields[name].value===''?null:Math.round(Number(fields[name].value)*100);
     const lines=name=>fields[name].value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     try{
-      if(form.dataset.scope){
+      if(form.id==='finance-entry'){
+        await update('finance/entry',{id:form.dataset.id,category:fields.category.value,day:fields.day.value,amount:amount('amount'),description:fields.description.value});
+      } else if(form.id==='stock-movement'){
+        const kind=fields.kind.value;
+        const quantity=fields.quantity.valueAsNumber;
+        await update('inventory/movement',{id:form.dataset.id,productId:fields.productId.value,kind,quantity:kind==='loss'?-Math.abs(quantity):quantity,unitCost:amount('unitCost'),reason:fields.reason.value});
+      } else if(form.id==='home-settings'){
+        const payload=homeFields(fields);
+        if(payload.featured.length>4) throw new Error('Selecione até quatro produtos para os destaques.');
+        await update('home',payload);
+      } else if(form.dataset.scope){
         const scope=form.dataset.scope;
         const payload={
           delivery:()=>({prefix:fields.prefix.value,fee:amount('fee')??0}),
@@ -1073,7 +1347,7 @@ async function admin() {
         const separator=line.indexOf(':');
         if(separator<1) throw new Error('Use o formato campo: valor na ficha técnica.');
         return {label:line.slice(0,separator),val:line.slice(separator+1)};
-      }),sensory:lines('sensory'),id:form.dataset.product,name:fields.name.value,brand:fields.brand.value,category:fields.category.value,style:fields.style.value,profile:fields.profile.value,description:fields.description.value,pairings:lines('pairings'),photos:lines('photos'),price:amount('price'),promo:amount('promo'),artwork:fields.artwork.checked,illustrative:fields.illustrative.checked,active:fields.active.checked,seasonal:fields.seasonal.checked,inStock:fields.inStock.checked});
+      }),sensory:lines('sensory'),id:form.dataset.product,name:fields.name.value,brand:fields.brand.value,category:fields.category.value,ebc:fields.category.value==='Cervejas'&&fields.ebc.value!==''?fields.ebc.valueAsNumber:null,style:fields.style.value,profile:fields.profile.value,description:fields.description.value,pairings:lines('pairings'),photos:lines('photos'),price:amount('price'),promo:amount('promo'),artwork:fields.artwork.checked,illustrative:fields.illustrative.checked,active:fields.active.checked,seasonal:fields.seasonal.checked,inStock:fields.inStock.checked});
     } catch(error){
       const message=form.closest('dialog')?.querySelector('[data-dialog-message]');
       if(message) message.textContent=error.message;
@@ -1089,7 +1363,8 @@ async function initialize() {
     if(path==='/admin') return await admin();
     if(path==='/minha-conta') return await myAccount();
     store=await api('catalog');
-    if(path==='/marcas') brandsPage();
+    if(path==='/sobre') aboutPage();
+    else if(path==='/marcas') brandsPage();
     else if(path.startsWith('/marcas/')) brandsPage(path.slice(8));
     else if(path==='/mapa') map();
     else if(path==='/sacola') bag((await api('account?summary=1')).user);
