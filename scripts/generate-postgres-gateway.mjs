@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 
-const catalogWrites=process.argv.includes('--relational-catalog-writes');
+const orderWrites=process.argv.includes('--relational-order-writes');
+const catalogWrites=orderWrites||process.argv.includes('--relational-catalog-writes');
 const relational=catalogWrites||process.argv.includes('--relational-reads');
 const functionName=relational?'tavernaculo_relational_database':'tavernaculo_database';
 const source=readFileSync('worker/index.js','utf8');
@@ -90,10 +91,19 @@ const statements=[...queries].sort().map(sql=>{
       writeCall=true;
     }
   }
+  if(orderWrites){
+    if(sql.trimStart().startsWith('INSERT INTO orders (id,data,account_id)')){
+      translated='SELECT tavernaculo_next.place_order(?,?::jsonb,?,?::jsonb,?,?::bigint)';
+      writeCall=true;
+    } else if(sql==='UPDATE orders SET status=? WHERE id=? AND status=?'){
+      translated='SELECT tavernaculo_next.change_order_status(?,?,?)';
+      writeCall=true;
+    }
+  }
   if(/json_extract|json_each|json_type|json_remove|json_set|\binstr\(/.test(translated)) throw new Error('SQL SQLite sem tradução.');
   const read=/^\s*SELECT\b/i.test(translated);
   const returning=/\bRETURNING\b/i.test(translated);
-  if (writeCall && translated.split('?').length!==sql.split('?').length) throw new Error('Argumentos do catálogo incompatíveis.');
+  if (writeCall && translated.split('?').length!==sql.split('?').length) throw new Error('Argumentos da gravação relacional incompatíveis.');
   let argc=0;
   const command=translated.replaceAll('%','%%').replaceAll('?',()=>`%${++argc}$L`);
   return {id:hash(sql),read,returning,writeCall,argc,command,translated};

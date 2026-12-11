@@ -22,9 +22,10 @@ await db.exec(migration);
 const ending=readFileSync('supabase/relational/05-verify-bridge.sql','utf8');
 assert.ok(migration.includes(ending));
 await db.exec(migration.split(ending)[0]+'COMMIT;');
-const catalogWrites=readFileSync('supabase/relational/06-catalog-writes.sql','utf8')+
-  execFileSync(process.execPath,['scripts/generate-postgres-gateway.mjs','--relational-catalog-writes'],{encoding:'utf8'});
-await db.exec(catalogWrites);
+const relationalWrites=readFileSync('supabase/relational/06-catalog-writes.sql','utf8')+
+  readFileSync('supabase/relational/07-order-writes.sql','utf8')+
+  execFileSync(process.execPath,['scripts/generate-postgres-gateway.mjs','--relational-order-writes'],{encoding:'utf8'});
+await db.exec(relationalWrites);
 
 
 const id='sussuarana';
@@ -41,7 +42,7 @@ const rpcFetch=async (endpoint,init)=>{
     const {rows}=await db.query('SELECT public.tavernaculo_relational_database($1::jsonb) AS result',[JSON.stringify(JSON.parse(init.body).operations)]);
     return Response.json(rows[0].result);
   } catch(error) {
-    if (error.message!=='stock_unavailable') console.error(error.message);
+    if (!['stock_unavailable','stock_expired'].includes(error.message)) console.error(error.message);
     return Response.json({message:error.message},{status:400});
   } finally {
     await db.exec('RESET ROLE');
@@ -76,7 +77,12 @@ assert.equal((await buy(paid,2,200)).total,3454);
 await request('/api/admin/product-removal',{method:'PUT',body:{id,restore:false},status:409});
 await buy(cancelled,2);
 assert.equal((await inventory()).available,6);
-await buy(crypto.randomUUID(),7,409);
+const rejectedOrder=crypto.randomUUID();
+await buy(rejectedOrder,7,409);
+const {rows:[rejected]}=await db.query(
+  'SELECT EXISTS (SELECT 1 FROM tavernaculo_next.orders WHERE id=$1) AS persisted', [rejectedOrder]
+);
+assert.equal(rejected.persisted,false);
 const exported=await request('/api/admin/catalog-file');
 const {default:ExcelJS}=await import(new URL('node_modules/exceljs/excel.js',root));
 globalThis.ExcelJS=ExcelJS;
@@ -129,7 +135,7 @@ await assert.rejects(restored.exec(restoreSQL(backup)),/Restaure em um banco vaz
 await restored.exec('ROLLBACK');
 await restored.exec(migration);
 await restored.exec(migration.split(ending)[0]+'COMMIT;');
-await restored.exec(catalogWrites);
+await restored.exec(relationalWrites);
 globalThis.fetch=rpcFetch;
 const recovered=await request('/api/admin/backup');
 for (const [table,rows] of Object.entries(backup.tables)) {
@@ -143,6 +149,14 @@ assert.equal((await inventory()).available,7);
 await put('order',{id:newOrder,status:'paid'});
 assert.equal((await inventory()).quantity,7);
 assert.equal((await request('/api/admin/finance?month='+month)).receipts.quantity,2);
+const expiredOrder=crypto.randomUUID();
+await buy(expiredOrder,1);
+await db.query("UPDATE tavernaculo.stock_reservations SET expires_at=now()-interval '1 minute' WHERE order_id=$1",[expiredOrder]);
+await request('/api/admin/order',{method:'PUT',body:{id:expiredOrder,status:'paid'},status:409});
+const {rows:[expired]}=await db.query('SELECT status FROM tavernaculo_next.orders WHERE id=$1',[expiredOrder]);
+assert.equal(expired.status,'pending');
+await put('order',{id:expiredOrder,status:'cancelled'});
+assert.equal((await inventory()).quantity,7);
 await source.close();
 await restored.close();
 globalThis.fetch=originalFetch;

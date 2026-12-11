@@ -39,3 +39,9 @@ O ensaio atual deixa contas e autenticação, estoque e financeiro no esquema or
 Em homologação, aplique `06-catalog-writes.sql` e substitua o gateway relacional pelo SQL de `node scripts/generate-postgres-gateway.mjs --relational-catalog-writes`. O contrato do Worker permanece igual. Edição, importação, lixeira e restauração passam a gravar primeiro as tabelas relacionais. A projeção do produto é mantida em uma cópia de compatibilidade na mesma transação para o checkout e o backup atuais. O gateway original continua disponível para reversão enquanto os dois formatos coexistem.
 
 O comando `npm run test:relational` valida esse modo, incluindo preço histórico, reimportação sem duplicações, lixeira e proteção de produto vinculado a um pedido.
+
+## Gravação relacional dos pedidos
+
+Após a etapa do catálogo, aplique `07-order-writes.sql` e publique o SQL gerado com `node scripts/generate-postgres-gateway.mjs --relational-order-writes`. A criação do pedido e as transições de status passam a gravar primeiro o esquema relacional. A cópia de compatibilidade, a reserva e o recebimento participam da mesma transação. A origem da quantidade e do preço vendido passa pelo pedido relacional e seus itens, inclusive ao confirmar um pedido criado antes dessa etapa.
+
+As referências de estoque e financeiro ainda apontam para o identificador na tabela de compatibilidade. Durante a coexistência, o gateway original continua disponível e sincroniza os pedidos antes de calcular a reserva. A retirada dessa cópia exige migrar as chaves estrangeiras e o backup.
