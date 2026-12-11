@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
+import {restoreSQL} from './restore-postgres-backup.mjs';
 import {PGlite} from '@electric-sql/pglite';
 
 const root=new URL("../", import.meta.url);
 const {default:worker}=await import(new URL('dist/server/index.js',root));
-const db=new PGlite();
-await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;');
-for (const file of readdirSync('supabase/migrations').sort()) {
-  await db.exec(readFileSync('supabase/migrations/'+file,'utf8'));
+async function migratedDatabase() {
+  const database=new PGlite();
+  await database.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;');
+  for (const file of readdirSync('supabase/migrations').sort()) {
+    await database.exec(readFileSync('supabase/migrations/'+file,'utf8'));
+  }
+  return database;
 }
+const source=await migratedDatabase();
+const restored=await migratedDatabase();
+let db=source;
 const migration=execFileSync(process.execPath,['scripts/rehearse-relational-migration.mjs'],{encoding:'utf8'});
 await db.exec(migration);
 const ending=readFileSync('supabase/relational/05-verify-bridge.sql','utf8');
@@ -21,7 +28,8 @@ const base=JSON.parse(readFileSync('catalog.json')).find(p=>p.id===id);
 await db.query('INSERT INTO tavernaculo.products VALUES ($1,$2::jsonb)',[id,JSON.stringify({...base,active:true,price:2000,promo:1727})]);
 await db.query("INSERT INTO tavernaculo.accounts(id,email,role) VALUES ('qa','qa@example.invalid','admin')");
 let calls=0;
-globalThis.fetch=async (endpoint,init)=>{
+const originalFetch=globalThis.fetch;
+const rpcFetch=async (endpoint,init)=>{
   assert.equal(endpoint.pathname,'/rest/v1/rpc/tavernaculo_relational_database');
   calls++;
   try {
@@ -35,6 +43,7 @@ globalThis.fetch=async (endpoint,init)=>{
     await db.exec('RESET ROLE');
   }
 };
+globalThis.fetch=rpcFetch;
 const origin='https://qa.example.invalid';
 const env={TAVERN_DATABASE:'postgres',TAVERN_RELATIONAL_READS:'1',SUPABASE_URL:origin,TAVERN_SUPABASE_SERVER_KEY:'isolated-placeholder'};
 async function request(path,{method='GET',body,admin=true,status=200}={}) {
@@ -62,6 +71,7 @@ const {default:ExcelJS}=await import(new URL('node_modules/exceljs/excel.js',roo
 globalThis.ExcelJS=ExcelJS;
 globalThis.window={};
 globalThis.document={createElement:()=>({click(){}})};
+const {createObjectURL,revokeObjectURL}=URL;
 let blob;
 URL.createObjectURL=value=>{blob=value;return 'blob:qa';};
 URL.revokeObjectURL=()=>{};
@@ -76,6 +86,7 @@ const tab=sheet.getWorksheet('Catálogo');
 tab.eachRow(row=>{if(row.getCell(1).value===id){row.getCell(8).value=23;row.getCell(9).value=null;}});
 blob=new Blob([await sheet.xlsx.writeBuffer()]);
 const file=await read();
+Object.assign(URL,{createObjectURL,revokeObjectURL});
 const preview=await put('catalog-file',{file});
 assert.equal(preview.tally.create,0);
 assert.equal(preview.preview.find(p=>p.name===base.name).action,'update');
@@ -92,13 +103,36 @@ const {receipts}=await request('/api/admin/finance?month='+month);
 assert.equal(receipts.quantity,1);
 assert.equal(receipts.received,3454);
 assert.equal(receipts.cost,1600);
+await put('finance/entry',{id:crypto.randomUUID(),category:'expense',day:month+'-01',amount:500,description:'Despesa de teste'});
 const backup=await request('/api/admin/backup');
 assert.equal(backup.version,2);
 assert.equal(backup.tables.orders.length,2);
 assert.equal(backup.tables.orders.find(o=>o.id===paid).data.items[0].price,1727);
 assert.equal(backup.tables.receipts.length,1);
+assert.equal(backup.tables.finance_entries.length,1);
 const {rows:[history]}=await db.query('SELECT data FROM tavernaculo_next.orders_api WHERE id=$1',[paid]);
 assert.equal(history.data.items[0].price,1727);
+db=restored;
+await restored.exec(restoreSQL(backup));
+await assert.rejects(restored.exec(restoreSQL(backup)),/Restaure em um banco vazio/);
+await restored.exec('ROLLBACK');
+await restored.exec(migration);
+await restored.exec(migration.split(ending)[0]+'COMMIT;');
+globalThis.fetch=rpcFetch;
+const recovered=await request('/api/admin/backup');
+for (const [table,rows] of Object.entries(backup.tables)) {
+  const sorted=items=>items.map(row=>JSON.stringify(row)).sort();
+  assert.deepEqual(sorted(recovered.tables[table]),sorted(rows),table);
+}
+assert.equal((await inventory()).available,8);
+const newOrder=crypto.randomUUID();
+assert.equal((await buy(newOrder,1)).total,2300);
+assert.equal((await inventory()).available,7);
+await put('order',{id:newOrder,status:'paid'});
+assert.equal((await inventory()).quantity,7);
+assert.equal((await request('/api/admin/finance?month='+month)).receipts.quantity,2);
+await source.close();
+await restored.close();
+globalThis.fetch=originalFetch;
 assert.ok(calls>0);
 console.log('Worker relacional verificado em '+calls+' chamadas RPC isoladas.');
-await db.close();

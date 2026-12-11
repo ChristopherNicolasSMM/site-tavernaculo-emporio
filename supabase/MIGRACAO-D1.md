@@ -17,3 +17,17 @@ O Worker seleciona o Postgres apenas com `TAVERN_DATABASE=postgres`. Configure t
 Antes de ativar, execute o ensaio com uma cópia real e verifique o catálogo, checkout, mudança de status, edição de produto e vínculo de conta com o Postgres selecionado. Ao modificar consultas do Worker, regenere o SQL com `node scripts/generate-postgres-gateway.mjs` e versione a alteração em nova migração antes de publicar código que dependa dessas consultas.
 
 O backup gerado no Supabase usa o formato 2 e inclui inventário, reservas, movimentações, recebimentos e lançamentos financeiros. O exportador lê todas as tabelas na mesma consulta. Solicitações temporárias de vínculo de e-mail e seus verificadores permanecem fora do arquivo. O importador de migração D1 aceita apenas o formato 1. O painel exporta a cópia completa do Supabase, mas ainda não oferece restauração pelo próprio painel.
+
+### Restaurar backup PostgreSQL (formato 2)
+
+Prepare um destino PostgreSQL separado com as migrações originais de `supabase/migrations` e sem registros do aplicativo. A restauração usa uma conexão administrativa com permissão para alterar os gatilhos de estoque. A partir da raiz do repositório, aponte explicitamente o cliente para o destino:
+
+```bash
+set -o pipefail
+node scripts/restore-postgres-backup.mjs /caminho/privado/backup.json |
+  psql -X -v ON_ERROR_STOP=1 --dbname=service=tavernaculo_homologacao
+```
+
+O script instala os registros em uma única transação, mantém as chaves estrangeiras ativas e preserva os saldos e movimentos já registrados no backup. O destino deve estar vazio e ainda sem `tavernaculo_next`. A restauração cobre as tabelas do aplicativo exportadas pelo painel. Para recuperar autenticação, restaure também os usuários do Supabase Auth pelo procedimento administrativo do Supabase e preserve o vínculo dos identificadores.
+
+Depois da restauração, execute o ensaio relacional e confira pedidos, estoque e financeiro. O teste `npm run test:relational` exporta um backup sintético pelo Worker, restaura em um segundo banco descartável, reconcilia as tabelas e confirma uma nova venda.
