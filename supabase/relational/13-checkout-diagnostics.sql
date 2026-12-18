@@ -20,7 +20,3 @@ RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog AS $$
 $$;
 REVOKE ALL ON FUNCTION public.tavernaculo_checkout_log(jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.tavernaculo_checkout_log(jsonb) TO service_role;
-
-CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
-SELECT cron.schedule('tavernaculo-checkout-log-retention','17 3 * * *',
-  $$DELETE FROM tavernaculo_next.checkout_logs WHERE created_at < now() - interval '7 days'$$);

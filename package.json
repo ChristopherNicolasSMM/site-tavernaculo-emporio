@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bash scripts/build.sh",
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/*.test.mjs",
     "validate": "node scripts/validate-artifact.mjs"
   },
   "dependencies": {

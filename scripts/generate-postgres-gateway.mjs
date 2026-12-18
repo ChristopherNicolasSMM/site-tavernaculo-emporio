@@ -1,18 +1,16 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 
-const relationalReferences=process.argv.includes('--relational-references');
-const orderWrites=relationalReferences||process.argv.includes('--relational-order-writes');
-const catalogWrites=orderWrites||process.argv.includes('--relational-catalog-writes');
-const relational=catalogWrites||process.argv.includes('--relational-reads');
-const functionName=relational?'tavernaculo_relational_database':'tavernaculo_database';
+const relationalReferences=!process.argv.includes('--relational-reads');
+const orderWrites=relationalReferences;
+const catalogWrites=relationalReferences;
+const functionName='tavernaculo_relational_database';
 const source=readFileSync('worker/index.js','utf8');
 const ast=parse(source,{ecmaVersion:'latest',sourceType:'module'});
 const hash=sql=>createHash('sha256').update(sql).digest('hex');
 const ordered=Function('return '+source.match(/const orderedProductIds = (`[\s\S]+?`);/)[1])();
-const backupTables=JSON.parse(source.match(/const backupTables = (\[[^\n]+\]);/)[1].replaceAll("'",'"'));
-const queries=new Set(backupTables.map(table=>'SELECT * FROM '+table));
+const queries=new Set();
 const term="id || ' ' || COALESCE(json_extract(data,'$.name'),'') || ' ' || COALESCE(json_extract(data,'$.phone'),'')";
 let search=term;
 for(const [chars,plain] of [['áàâãä','a'],['éèêë','e'],['íìîï','i'],['óòôõö','o'],['úùûü','u'],['ç','c']]){
@@ -28,7 +26,6 @@ for(const status of [false,true]){
   }
 }
 const generatedExpressions=new Set([
-  "'SELECT * FROM '+table",
   "'SELECT COUNT(*) AS total FROM orders'+where",
   "'SELECT id,status,created_at,data FROM orders'+where+' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?'"
 ]);
@@ -67,7 +64,7 @@ function postgres(sql) {
 }
 const statements=[...queries].sort().map(sql=>{
   let translated=postgres(sql);
-  if(relational){
+  {
     if(sql==='SELECT id, data FROM products'){
       translated='SELECT id, data FROM tavernaculo_next.catalog_api';
     } else if(sql===ordered){
@@ -180,5 +177,4 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA tavernaculo TO serv
 GRANT EXECUTE ON FUNCTION public.${functionName}(jsonb) TO service_role;
 `;
 if(process.argv.includes('--statements')) console.log(JSON.stringify(statements));
-else if(relational) console.log(gateway);
-else writeFileSync('supabase/migrations/20261211145000_tavernaculo_backup_gateway.sql',gateway);
+else console.log(gateway);

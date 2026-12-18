@@ -1,4 +1,4 @@
 dist/
 site.tar.gz
 
-/node_modules/
+/node_modules

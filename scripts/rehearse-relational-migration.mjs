@@ -24,6 +24,7 @@ console.log([
   execFileSync(process.execPath, ['scripts/generate-postgres-gateway.mjs', full ? '--relational-references' : '--relational-reads'], {cwd:root, encoding:'utf8'}),
   ...(full ? ['SAVEPOINT legacy_gateway_check;'] : []),
   read('supabase/relational/05-verify-bridge.sql'),
-  ...(full ? ['ROLLBACK TO SAVEPOINT legacy_gateway_check;', read('supabase/relational/10-verify-cutover.sql')] : []),
+  ...(full ? ['ROLLBACK TO SAVEPOINT legacy_gateway_check;', 'SAVEPOINT cutover_check;',
+    read('supabase/relational/10-verify-cutover.sql'), 'ROLLBACK TO SAVEPOINT cutover_check;'] : []),
   'ROLLBACK;'
 ].join('\n'));

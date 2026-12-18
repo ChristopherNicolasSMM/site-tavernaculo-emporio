@@ -1,6 +1,6 @@
 # Guia técnico
 
-[Voltar ao README](../README.md) · [Manual de operação](MANUAL_OPERACAO.md) · [Implantação externa](IMPLANTACAO_EXTERNA.md)
+[Voltar ao README](../README.md) · [Manual de operação](MANUAL_OPERACAO.md) · [Implantação pelo Git](IMPLANTACAO_GIT.md)
 
 ## Arquitetura
 
@@ -8,7 +8,7 @@
 | --- | --- |
 | Interface | HTML, CSS e JavaScript para vitrine, contas e painel. |
 | Worker | Serve a interface, valida idade e acesso, aplica as regras comerciais e responde às rotas da API. |
-| D1 | Persiste substituições do catálogo inicial, configurações, pedidos, contas, vínculos de identidade, restrições e cupons. |
+| Supabase PostgreSQL | Persiste catálogo e pedidos relacionais, contas, estoque, financeiro, pagamentos e fila de e-mails. |
 | Supabase Auth | Autentica por e-mail e senha e usa SMTP para confirmação e recuperação. |
 | ChatGPT Sites | Publica o Worker e fornece a identidade verificada do login do ChatGPT. |
 
@@ -25,7 +25,7 @@ O primeiro comando incorpora os arquivos WebP, a interface e o catálogo inicial
 
 | Nome | Uso |
 | --- | --- |
-| `DB` | Binding do banco Cloudflare D1, declarado no manifesto do Sites. |
+| `TAVERN_SUPABASE_SERVER_KEY` | Segredo usado pelo Worker para acessar o gateway relacional. |
 | `SUPABASE_URL` | URL base do projeto de autenticação. |
 | `SUPABASE_PUBLISHABLE_KEY` | Chave publicável do projeto Supabase usada pelo Worker. |
 | `TAVERN_ADMIN_KEY` | Segredo de ativação da primeira conta administrativa em **Minha conta**. |
@@ -46,14 +46,10 @@ Quem já usa ChatGPT pode vincular um acesso de e-mail confirmado em **Minha con
 
 ## Dados e migrações
 
-O arquivo [`catalog.json`](../catalog.json) contém o catálogo distribuído com o código. Os registros D1 de mesmo ID prevalecem sobre o catálogo inicial. Exclusões reversíveis também são armazenadas no D1 para manter fora da vitrine um produto originalmente empacotado.
+O arquivo [`catalog.json`](../catalog.json) contém o catálogo distribuído com o código. O instalador carrega esse catálogo no esquema relacional. As alterações feitas no painel passam a valer no banco.
 
-As migrações de [`drizzle/`](../drizzle/) acompanham o manifesto de publicação. Para mudanças de esquema ou dados, acrescente uma migração versionada e mantenha as migrações aplicadas como histórico. Valide a atualização usando uma base separada com exemplos de produtos editados, pedidos e contas existentes.
+O [instalador PostgreSQL](../scripts/install-postgres.mjs) provisiona projetos vazios. Para mudanças de esquema ou dados, acrescente uma migração versionada e mantenha as migrações aplicadas como histórico. Valide a atualização usando uma base separada com exemplos de produtos editados, pedidos e contas existentes.
 
 ## Publicação e portabilidade
 
 Para publicar no **Sites**, use o Worker gerado, o manifesto em `.openai/hosting.json` e as migrações na versão do projeto. Depois da publicação, confira a vitrine, um produto, o Mapa de Sabores e o painel com uma conta autorizada. Quando houver mudança em autenticação, teste também confirmação, recuperação e vínculo de identidade.
-
-Em uma hospedagem externa, a aplicação precisa de um ambiente compatível com Workers e D1 ou de uma adaptação equivalente da API e da persistência. O login ChatGPT depende dos cabeçalhos de identidade verificada fornecidos pelo Sites. Fora dessa plataforma, configure um mecanismo de sessão validado no servidor antes de expor conta, painel e checkout. O backup e o catálogo são exportados pelo painel, e os dados operacionais precisam de uma rotina de migração para a base de destino.
-
-Consulte o [manual de implantação externa](IMPLANTACAO_EXTERNA.md) para configurar o Wrangler, o D1 e o Supabase passo a passo.

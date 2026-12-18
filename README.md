@@ -1,12 +1,12 @@
 # Tavernáculo
 
-Versão 1.6.0. Consulte o [implantação a partir do GitHub](docs/IMPLANTACAO_GIT.md), [manual administrativo](docs/ADMIN.md) e as [notas da versão](docs/RELEASE-1.6.0.md).
+Consulte o [implantação a partir do GitHub](docs/IMPLANTACAO_GIT.md), [manual administrativo](docs/ADMIN.md) e as [notas da versão](docs/RELEASE-1.6.0.md).
 
 Catálogo importado das fichas de Brasiliano, Valirian e S2M Bebidas no repositório Site-Grupo-S2M, commit `2aabe554789fb69bc5edc0aac30342c047ed6599`.
 
-- Execute `npm ci` e depois `node scripts/build.mjs` para empacotar o Worker.
-- Em produção, o Worker usa PostgreSQL no Supabase. Defina `TAVERN_DATABASE=postgres`, `SUPABASE_URL` e o segredo `TAVERN_SUPABASE_SERVER_KEY`. A configuração `TAVERN_RELATIONAL_READS=1` seleciona o gateway relacional após instalar as migrações.
-- Consulte o [roteiro de validação em produção](docs/VALIDACAO_PRODUCAO.md), o [procedimento de restauração](supabase/MIGRACAO-D1.md) e o [ensaio da migração](supabase/relational/README.md).
+- Execute `npm ci` e depois `npm run build` para empacotar o Worker.
+- O Worker usa o gateway PostgreSQL relacional do Supabase. Configure `SUPABASE_URL` e o segredo `TAVERN_SUPABASE_SERVER_KEY`.
+- Consulte o [roteiro de validação em produção](docs/VALIDACAO_PRODUCAO.md), o [procedimento de restauração](docs/INFINITEPAY.md#backup-e-restauração) e o [ensaio da migração](supabase/relational/README.md).
 - Clientes criam o cadastro automaticamente ao entrar com ChatGPT. Cada conta tem dados cadastrais e histórico dos pedidos feitos após entrar.
 - A primeira conta administrativa é ativada em Minha conta com a chave definida no segredo `TAVERN_ADMIN_KEY`. Depois da ativação, o painel usa a identidade da conta e o grupo cadastrado.
 - O grupo Logística consulta pedidos e opera o preparo e a conclusão dos pedidos pagos. Administradores definem a visualização e edição de Entrega e frete, Contato para pagamento e Fundos por marca para esse grupo.

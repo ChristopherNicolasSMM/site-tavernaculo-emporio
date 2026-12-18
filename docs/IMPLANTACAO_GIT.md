@@ -1,53 +1,42 @@
 # Implantação e migração a partir do GitHub
 
-Este roteiro cobre o Tavernáculo 1.6.0 no **ChatGPT Sites + Supabase PostgreSQL**. O clone traz o código, o catálogo base, as migrações e os modelos. Os pedidos, as contas, os saldos, os segredos e as configurações de cada provedor são recuperados ou cadastrados separadamente.
+Este roteiro cobre a versão atual do Tavernáculo no **ChatGPT Sites + Supabase PostgreSQL**. O clone traz o código, o catálogo base, as migrações e os modelos. Os pedidos, as contas, os saldos, os segredos e as configurações de cada provedor são recuperados ou cadastrados separadamente.
 
 ## 1. Clonar e validar
 
 Use Git, Node.js 22 ou superior, npm e o cliente PostgreSQL `psql`. Tenha um Site e um projeto Supabase separados para homologação.
 
 ```bash
-git clone --branch v1.6.0 https://github.com/ChristopherNicolasSMM/site-tavernaculo-emporio.git
+git clone https://github.com/ChristopherNicolasSMM/site-tavernaculo-emporio.git
 cd site-tavernaculo-emporio
 npm ci
-node scripts/build.mjs
+npm run build
 npm run validate
-TAVERN_RELATIONAL_SOURCE=. node --test test/*.test.mjs
+npm test
 ```
 
-O artefato do Worker fica em `dist/server/index.js`. O descritor `.openai/hosting.json` associa a implantação ao projeto Sites. Em um Site novo, use o descritor e o repositório de origem vinculados a ele antes de empacotar. O repositório GitHub e o repositório de origem vinculado ao Site podem ser distintos. Publique o artefato correspondente ao commit enviado ao Site. Para hospedagem fora do Sites, veja a [adaptação do ambiente externo](IMPLANTACAO_EXTERNA.md), especialmente os cabeçalhos de identidade.
+O artefato do Worker fica em `dist/server/index.js`. O descritor `.openai/hosting.json` associa a implantação ao projeto Sites. Em um Site novo, use o descritor e o repositório de origem vinculados a ele antes de empacotar. O repositório GitHub e o repositório de origem vinculado ao Site podem ser distintos. Publique o artefato correspondente ao commit enviado ao Site.
 
-## 2. Escolher o caminho do banco
+## 2. Provisionar o Supabase PostgreSQL relacional
 
-| Origem | Procedimento |
-| --- | --- |
-| Supabase novo | Instale a base em `supabase/migrations/`, prepare o esquema relacional e aplique as extensões 11 a 18. |
-| Loja no D1 | Exporte o backup formato 1. Instale a base no Supabase, [importe o backup D1](../supabase/MIGRACAO-D1.md) e só então faça a virada relacional. |
-| Supabase legado | Exporte o backup. Ensaie a virada relacional em uma cópia recente com contas, pedidos, estoque e financeiro. |
-| Supabase já relacional | Confira as migrações e objetos já instalados. Aplique só as extensões faltantes em ordem. Na atualização da produção 1.5 para 1.6, foram aplicadas as extensões 15 a 18. |
-| Backup formato 3 | Prepare um destino separado com o esquema relacional e as extensões de pagamento. [Restaure o backup](INFINITEPAY.md#backup-e-restauração) antes de liberar gravações. |
-
-Configure um serviço de conexão do PostgreSQL, por exemplo `tavernaculo_homologacao`, com acesso administrativo. Confirme o projeto de destino no painel antes de executar SQL. Em Supabase **novo**, aplique as migrações de base uma vez, em ordem, pelo mecanismo de migrações do projeto. Se estiver usando `psql` diretamente, registre quais arquivos aplicou para evitar reaplicação pelo CLI.
-
-### Preparar a virada relacional
-
-Na cópia de homologação com a base instalada, gere e execute o ensaio completo. Ele termina em `ROLLBACK`:
+Crie um projeto Supabase vazio para o ambiente. Configure um serviço de conexão do PostgreSQL, por exemplo `tavernaculo_homologacao`, com acesso administrativo. Confirme o destino antes de rodar:
 
 ```bash
 set -o pipefail
-node scripts/rehearse-relational-migration.mjs --full |
+node scripts/install-postgres.mjs |
   psql -X -v ON_ERROR_STOP=1 --dbname=service=tavernaculo_homologacao
 ```
 
-Confira os resultados antes de preparar o SQL definitivo. O gerador foi escrito para ensaio. Para aplicar em um destino sem a estrutura relacional, gere um arquivo, revise a transação e substitua **somente o `ROLLBACK;` final** por `COMMIT;`. Preserve o `ROLLBACK TO SAVEPOINT` interno. Execute primeiro em homologação com `psql -X -v ON_ERROR_STOP=1 --dbname=service=tavernaculo_homologacao -f arquivo-revisado.sql`. Aplique então as extensões 11 a 18 na ordem numérica, de acordo com o histórico do destino. O [guia relacional](../supabase/relational/README.md) explica as verificações de cópia e os vínculos.
+O instalador aplica, em uma transação, a base de estoque e financeiro, o esquema relacional, o gateway atual e as extensões de Pix, backup e e-mails. As verificações internas exercitam o checkout e descartam os dados de teste. O catálogo base acompanha o código. Configure o catálogo comercial, os saldos e as permissões pelo painel antes de liberar vendas.
 
-Compare as quantidades de pedidos e itens, os valores vendidos, as reservas, o estoque e o financeiro. Para uma instalação nova com restauração, siga o [procedimento de restauração](INFINITEPAY.md#backup-e-restauração) antes de abrir o checkout. Preserve os identificadores do Supabase Auth ao recuperar contas. A fila de entrega de e-mails e as identidades do Auth têm recuperação separada do backup operacional.
+Para mudar de projeto Supabase, prepare o destino com o mesmo instalador e siga a [restauração de backup formato 3](INFINITEPAY.md#backup-e-restauração). Preserve os identificadores do Supabase Auth ao recuperar as contas. Identidades do Auth e fila de e-mails têm recuperação separada do backup operacional. Compare pedidos, valores vendidos, reservas, estoque e financeiro antes do corte.
+
+Para **atualizar uma instalação existente**, confira o histórico e aplique apenas migrações pendentes. O instalador é para banco vazio. Habilite a limpeza de diagnósticos do checkout pelo SQL em `supabase/operations/checkout-log-retention.sql`. O agendador de e-mails e os segredos são configurados por ambiente.
 
 ## 3. Configurar o Site
 
 | Variáveis | Configuração |
 | --- | --- |
-| `TAVERN_DATABASE`, `TAVERN_RELATIONAL_READS` | Use `postgres` e `1` depois que o gateway relacional estiver instalado. |
 | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | URL e chave pública do projeto escolhido. |
 | `TAVERN_SUPABASE_SERVER_KEY`, `TAVERN_ADMIN_KEY` | Chave privilegiada do Supabase e segredo para ativar o primeiro administrador. Cadastre como segredos do Site. |
 | `TAVERN_STORE_ORIGIN` | URL HTTPS pública do ambiente, sem caminho. |

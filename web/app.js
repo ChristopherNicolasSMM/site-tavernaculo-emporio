@@ -1225,15 +1225,19 @@ async function admin() {
     pagination.innerHTML=pages>1?'<button type="button" data-list-page="-1" '+(state.page===1?'disabled':'')+'>Anterior</button><span>Página '+state.page+' de '+pages+'</span><button type="button" data-list-page="1" '+(state.page===pages?'disabled':'')+'>Próxima</button>':'';
   }
   const movementLabels={entry:'Entrada',loss:'Perda',adjustment:'Ajuste',return:'Devolução',sale:'Venda'};
+  const stockFilters={balanceSearch:'',balanceStatus:'',movementSearch:'',movementKind:'',movementFrom:'',movementTo:''};
+  const stockDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
   async function drawInventory(){
     const section=content.querySelector('[data-inventory]');
     try {
       const {balances,movements}=await api('admin/inventory');
       if(!section.isConnected) return;
-      const labels=new Map(data.products.map(product=>[product.id,product.name]));
+      const productById=new Map(data.products.map(product=>[product.id,product]));
+      const productName=id=>productById.get(id)?.name??id;
+      const productSearch=id=>[productName(id),id,productById.get(id)?.brand,productById.get(id)?.category];
       const options=data.products.filter(product=>!product.deleted).map(product=>
         '<option value="'+esc(product.id)+'">'+esc(product.name+' · '+product.brand)+'</option>').join('');
-      section.innerHTML=`<h2>Estoque</h2>
+      section.innerHTML=`
       <p>O controle começa no primeiro movimento de cada produto. Pedidos novos reservam unidades por 24 horas e a confirmação do pagamento dá baixa. Registre devoluções de pedidos pagos quando as unidades voltarem ao estoque.</p>
       <form id="stock-movement" class="panel stack" data-id="${crypto.randomUUID()}">
         <div class="row">
@@ -1245,10 +1249,82 @@ async function admin() {
         <label>Motivo ou referência<input name="reason" maxlength="200" required></label>
         <button type="submit" class="primary">Registrar movimento</button>
       </form>
-      <h3>Saldos</h3>
-      ${balances.length?'<ul>'+balances.map(item=>'<li><strong>'+esc(labels.get(item.product_id)??item.product_id)+'</strong> · '+item.available+' disponíveis · '+item.reserved+' reservadas · '+item.quantity+' físicas</li>').join('')+'</ul>':'<p>Nenhum produto com estoque registrado.</p>'}
-      <h3>Movimentos recentes</h3>
-      ${movements.length?'<ul>'+movements.map(item=>'<li>'+esc(statusesDate.format(new Date(item.created_at)))+' · '+esc(labels.get(item.product_id)??item.product_id)+' · '+esc(movementLabels[item.kind])+' · '+item.quantity+' un. '+(item.reason?'· '+esc(item.reason):'')+(item.order_id?' · Pedido '+esc(item.order_id):'')+'</li>').join('')+'</ul>':'<p>Nenhum movimento registrado.</p>'}`;
+      <section class="stack" aria-labelledby="stock-balances-title">
+        <h3 id="stock-balances-title">Saldos</h3>
+        <div class="row">
+          <label>Buscar saldo<input type="search" data-stock-filter="balanceSearch" placeholder="Produto, marca ou código"></label>
+          <label>Disponibilidade<select data-stock-filter="balanceStatus">
+            <option value="">Todos</option><option value="available">Com saldo disponível</option>
+            <option value="unavailable">Sem saldo disponível</option><option value="reserved">Com reserva</option>
+          </select></label>
+        </div>
+        <p class="muted" role="status" data-stock-count="balance"></p>
+        <div class="stock-table-scroll" role="region" aria-labelledby="stock-balances-title" tabindex="0">
+          <table class="stock-table"><thead><tr><th scope="col">Produto</th><th scope="col">Disponíveis</th><th scope="col">Reservadas</th><th scope="col">Físicas</th><th scope="col">Ação</th></tr></thead>
+          <tbody data-stock-rows="balance"></tbody></table>
+        </div>
+      </section>
+      <section class="stack" aria-labelledby="stock-movements-title">
+        <h3 id="stock-movements-title">Movimentos recentes</h3>
+        <div class="row">
+          <label>Buscar movimento<input type="search" data-stock-filter="movementSearch" placeholder="Produto, motivo ou pedido"></label>
+          <label>Tipo de movimento<select data-stock-filter="movementKind"><option value="">Todos</option>${selectOptions(movementLabels,'')}</select></label>
+          <label>De<input type="date" data-stock-filter="movementFrom"></label>
+          <label>Até<input type="date" data-stock-filter="movementTo"></label>
+        </div>
+        <p class="muted" role="status" data-stock-count="movement"></p>
+        <div class="stock-table-scroll" role="region" aria-labelledby="stock-movements-title" tabindex="0">
+          <table class="stock-table"><thead><tr><th scope="col">Data</th><th scope="col">Produto</th><th scope="col">Tipo</th><th scope="col">Quantidade</th><th scope="col">Motivo ou referência</th><th scope="col">Pedido</th></tr></thead>
+          <tbody data-stock-rows="movement"></tbody></table>
+        </div>
+      </section>`;
+
+      const form=section.querySelector('#stock-movement');
+      const matches=(query,values)=>norm(query).trim().split(/\s+/).every(term=>norm(values.join(' ')).includes(term));
+      const empty=(columns,message)=>'<tr><td colspan="'+columns+'">'+message+'</td></tr>';
+      function showRows(grid,rows,total,fallback){
+        section.querySelector('[data-stock-rows="'+grid+'"]').innerHTML=rows.join('')||fallback;
+        section.querySelector('[data-stock-count="'+grid+'"]').textContent=
+          rows.length+' de '+total+(grid==='movement'?' movimentos recentes':' saldos');
+      }
+      function renderStock(){
+        const available={available:item=>item.available>0,unavailable:item=>item.available<=0,reserved:item=>item.reserved>0};
+        const balanceRows=balances.filter(item=>
+          matches(stockFilters.balanceSearch,productSearch(item.product_id)) &&
+          (!stockFilters.balanceStatus || available[stockFilters.balanceStatus](item)));
+        showRows('balance',balanceRows.map(item=>{
+          const product=productById.get(item.product_id);
+          const label=esc(productName(item.product_id));
+          const action=product && !product.deleted?
+            '<button type="button" data-stock-launch="'+esc(item.product_id)+'" aria-label="Lançar movimento para '+label+'">Lançar</button>':'—';
+          return '<tr><th scope="row">'+label+'</th><td>'+esc(item.available)+'</td><td>'+esc(item.reserved)+'</td><td>'+esc(item.quantity)+'</td><td>'+action+'</td></tr>';
+        }),balances.length,empty(5,balances.length?'Nenhum saldo corresponde à busca.':'Nenhum produto com estoque registrado.'));
+        const movementRows=movements.filter(item=>{
+          const day=stockDay.format(new Date(item.created_at));
+          return matches(stockFilters.movementSearch,[...productSearch(item.product_id),movementLabels[item.kind],item.reason,item.order_id]) &&
+            (!stockFilters.movementKind || stockFilters.movementKind===item.kind) &&
+            (!stockFilters.movementFrom || day>=stockFilters.movementFrom) &&
+            (!stockFilters.movementTo || day<=stockFilters.movementTo);
+        });
+        showRows('movement',movementRows.map(item=>
+          '<tr><td>'+esc(statusesDate.format(new Date(item.created_at)))+'</td><th scope="row">'+esc(productName(item.product_id))+'</th><td>'+
+          esc(movementLabels[item.kind]??item.kind)+'</td><td>'+esc(item.quantity)+'</td><td>'+esc(item.reason||'—')+'</td><td>'+
+          esc(item.order_id||'—')+'</td></tr>'
+        ),movements.length,empty(6,movements.length?'Nenhum movimento corresponde à busca.':'Nenhum movimento registrado.'));
+      }
+      for(const filter of section.querySelectorAll('[data-stock-filter]')){
+        const key=filter.dataset.stockFilter;
+        filter.value=stockFilters[key];
+        filter.oninput=()=>{stockFilters[key]=filter.value;renderStock();};
+      }
+      section.onclick=event=>{
+        const launch=event.target.closest('[data-stock-launch]');
+        if(!launch) return;
+        form.elements.productId.value=launch.dataset.stockLaunch;
+        form.elements.quantity.focus({preventScroll:true});
+        form.scrollIntoView({block:'start'});
+      };
+      renderStock();
     } catch(error){section.textContent=error.message;}
   }
   const financeLabels={fee:'Taxa',expense:'Despesa',tax:'Imposto',refund:'Estorno'};
@@ -1374,9 +1450,12 @@ async function admin() {
     panel.innerHTML=`<form class="stack">
       <label>Evento<select name="event"><option value="order-received">Pedido recebido</option><option value="payment-confirmed">Pagamento confirmado</option></select></label>
       <label>Assunto<input name="subject" required maxlength="100"></label>
-      <label>Mensagem<textarea name="description" required maxlength="600" rows="4"></textarea></label>
+      <label>Mensagem em texto simples<textarea name="description" required maxlength="600" rows="3"></textarea></label>
+      <label>HTML completo<textarea name="source" required maxlength="50000" rows="16" spellcheck="false"></textarea></label>
+      <p>Variáveis do HTML <code>{{order_id}}</code>, <code>{{total}}</code>, <code>{{account_url}}</code> e <code>{{subject}}</code>.</p>
       <p>Edite um rascunho e teste com os dados de um pedido fictício.</p>
       <div class="actions"><button name="preview" type="submit" value="preview">Atualizar prévia</button>
+      <button type="submit" value="save">Salvar rascunho</button><button type="submit" value="publish">Publicar modelo</button>
       <button name="send" type="submit" value="test" disabled>Enviar teste para minha conta</button></div>
       <p data-email-config></p><p role="status" class="message"></p>
       <iframe sandbox="" title="Prévia do e-mail" style="width:100%;min-height:330px;border:0"></iframe>
@@ -1391,14 +1470,17 @@ async function admin() {
       message.textContent='';
       let configured=false;
       try {
-        const payload={event:fields.event.value,...(!reset&&{subject:fields.subject.value,description:fields.description.value})};
-        const model=await api('admin/order-email','POST',payload);
+        const payload={event:fields.event.value,...(!reset&&{subject:fields.subject.value,description:fields.description.value,source:fields.source.value})};
+        const model=await api('admin/order-email','POST',{...payload,action:['save','publish'].includes(action)?action:undefined});
         configured=model.configured;
         if(reset){
           fields.subject.value=model.subject;
           fields.description.value=model.description;
+          fields.source.value=model.source;
         }
-        form.querySelector('iframe').srcdoc=model.html;
+        form.querySelector('iframe').srcdoc=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`+model.html;
+        if(action==='save') message.textContent='Rascunho salvo.';
+        if(action==='publish') message.textContent='Modelo publicado para novos avisos.';
         form.querySelector('[data-email-config]').textContent=configured?
           'O teste será enviado para '+model.recipient+'.':'O Resend e o remetente ainda precisam ser configurados.';
         if(action==='test'){
@@ -1413,12 +1495,83 @@ async function admin() {
       }
     }
     fields.event.onchange=()=>update('preview',true);
-    form.onsubmit=event=>{event.preventDefault();event.stopPropagation();update(event.submitter?.value);};
+    form.onsubmit=event=>{event.preventDefault();event.stopPropagation();const action=event.submitter?.value;if(action!=='publish'||confirm('Usar este modelo nos próximos e-mails automáticos?')) update(action);};
     await update('preview',true);
+  }
+  async function drawDeveloperFiles(container) {
+    container.innerHTML=`<summary>Arquivos do repositório</summary><div class="stack">
+      <label>Arquivo<select data-source-file><option value="">Escolha um arquivo</option></select></label>
+      <section data-source-editor hidden><label>Código-fonte<textarea rows="18" spellcheck="false"></textarea></label>
+      <div class="actions"><button data-source-action="save">Salvar rascunho</button>
+      <button data-source-action="backup">Criar versão de backup</button><button data-source-action="download">Baixar arquivo</button></div>
+      <label>Versões de backup<select data-source-version></select></label>
+      <button data-source-action="restore">Restaurar no rascunho</button></section>
+      <p role="status"></p></div>`;
+    const select=container.querySelector('[data-source-file]');
+    const editor=container.querySelector('[data-source-editor]');
+    const field=editor.querySelector('textarea');
+    const versions=editor.querySelector('[data-source-version]');
+    const status=container.querySelector('[role="status"]');
+    const buttons=[...editor.querySelectorAll('button')];
+    let opened='';
+    let original='';
+    const endpoint=path=>'admin/developer/files?'+new URLSearchParams({path});
+    function render(data) {
+      original=field.value=data.content;
+      versions.replaceChildren(...data.versions.map(item=>new Option(new Date(item.date).toLocaleString('pt-BR'),item.id)));
+      editor.querySelector('[data-source-action="restore"]').disabled=!versions.value;
+      editor.hidden=false;
+    }
+    try{
+      const {files}=await api('admin/developer/files');
+      for(const path of files) select.add(new Option(path,path));
+    } catch(error){status.textContent=error.message;return;}
+    select.onchange=async()=>{
+      if(opened && original!==field.value && !confirm('Trocar de arquivo e descartar as alterações desta tela?')){
+        select.value=opened;
+        return;
+      }
+      editor.hidden=true;
+      if(!select.value){opened='';return;}
+      select.disabled=true;
+      try{
+        const data=await api(endpoint(select.value));
+        opened=select.value;
+        render(data);
+        status.textContent='';
+      } catch(error){status.textContent=error.message;}
+      finally{ select.disabled=false; }
+    };
+    editor.onclick=async event=>{
+      const action=event.target.closest('button')?.dataset.sourceAction;
+      if(!action||!opened) return;
+      if(action==='download'){
+        const url=URL.createObjectURL(new Blob([field.value],{type:'text/plain;charset=utf-8'}));
+        const anchor=document.createElement('a');
+        anchor.href=url;
+        anchor.download=opened.split('/').at(-1);
+        anchor.click();
+        setTimeout(()=>URL.revokeObjectURL(url),1000);
+        return;
+      }
+      if(action==='restore' && (!versions.value||!confirm('Substituir o rascunho pela versão selecionada?'))) return;
+      const payload={action,content:field.value,version:versions.value};
+      select.disabled=field.disabled=true;
+      buttons.forEach(button=>button.disabled=true);
+      try{
+        render(await api(endpoint(opened),'PUT',payload));
+        status.textContent={save:'Rascunho salvo.',backup:'Versão de backup criada.',restore:'Versão restaurada no rascunho.'}[action];
+      } catch(error){status.textContent=error.message;}
+      finally{
+        select.disabled=field.disabled=false;
+        buttons.forEach(button=>button.disabled=false);
+        editor.querySelector('[data-source-action="restore"]').disabled=!versions.value;
+      }
+    };
   }
   function drawDeveloper() {
     const panel=content.querySelector('[data-developer]');
-    panel.innerHTML=`
+    panel.innerHTML=`<details data-developer-files></details>
       <form class="stack"><label>Endereço da página
         <input name="slug" required maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="ex.: politica-de-entrega"></label>
         <button type="submit">Abrir ou criar rascunho</button>
@@ -1429,17 +1582,24 @@ async function admin() {
         <div class="actions">
           <button data-page-action="preview">Atualizar prévia</button>
           <button data-page-action="save">Salvar rascunho</button>
+          <button data-page-action="backup">Criar versão de backup</button>
           <button data-page-action="publish">Publicar página</button>
           <button data-page-action="unpublish">Retirar do ar</button>
           <a data-page-link hidden target="_blank" rel="noopener noreferrer">Abrir página publicada</a>
         </div>
+        <label>Versões de backup<select data-page-version></select></label><button data-page-action="restore">Restaurar no rascunho</button>
         <iframe sandbox="" title="Prévia da página HTML" style="width:100%;min-height:400px;border:0"></iframe>
       </section><p class="message" role="status"></p>`;
+    drawDeveloperFiles(panel.querySelector('[data-developer-files]'));
     const form=panel.querySelector('form');
     const editor=panel.querySelector('[data-page-editor]');
     const field=editor.querySelector('textarea');
     const message=panel.querySelector('[role="status"]');
     const link=editor.querySelector('[data-page-link]');
+    const versions=editor.querySelector('[data-page-version]');
+    function renderPageVersions() {
+      versions.replaceChildren(...page.versions.map(item=>new Option(new Date(item.date).toLocaleString('pt-BR'),item.id)));
+    }
     const buttons=[...editor.querySelectorAll('button')];
     const sample='<!doctype html>\n<html lang="pt-BR">\n<meta charset="utf-8">\n<title>Nova página</title>\n<h1>Nova página</h1>\n<p>Escreva o conteúdo aqui.</p>\n</html>';
     let page;
@@ -1454,6 +1614,7 @@ async function admin() {
       if(busy || !page) return;
       editor.querySelector('[data-page-action="publish"]').disabled=!page.updatedAt||field.value!==page.html;
       editor.querySelector('[data-page-action="unpublish"]').disabled=!page.publishedAt;
+      editor.querySelector('[data-page-action="restore"]').disabled=!versions.value;
       link.hidden=!page.publishedAt;
       link.href=page.path;
       editor.querySelector('[data-page-state]').textContent=page.path+(page.publishedAt?' · Publicada':' · Rascunho');
@@ -1471,6 +1632,7 @@ async function admin() {
       try{
         page=await api(endpoint(slug));
         field.value=page.html||sample;
+        renderPageVersions();
         editor.hidden=false;
         preview();
       } catch(error){ message.textContent=error.message; }
@@ -1481,12 +1643,15 @@ async function admin() {
       if(!action||!page) return;
       if(action==='preview'){preview();return;}
       if(action==='publish' && !confirm('Publicar o rascunho em '+page.path+'?')) return;
+      if(action==='restore' && (!versions.value||!confirm('Substituir o rascunho pela versão selecionada?'))) return;
       if(action==='unpublish' && !confirm('Retirar '+page.path+' do ar? O rascunho será mantido.')) return;
       controls(true);
       message.textContent='';
       try{
-        page=await api(endpoint(slug),'PUT',{action,html:field.value});
-        message.textContent={save:'Rascunho salvo.',publish:'Página publicada.',unpublish:'Página retirada do ar.'}[action];
+        page=await api(endpoint(slug),'PUT',{action,html:field.value,version:versions.value});
+        renderPageVersions();
+        if(action==='restore'){field.value=page.html;preview();}
+        message.textContent={save:'Rascunho salvo.',backup:'Versão de backup criada.',restore:'Versão restaurada no rascunho.',publish:'Página publicada.',unpublish:'Página retirada do ar.'}[action];
       } catch(error){ message.textContent=error.message; }
       finally { controls(false); }
     };
@@ -1680,7 +1845,7 @@ async function admin() {
     const lines=name=>fields[name].value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     try{
       if(form.id==='finance-entry'){
-        await update('finance/entry',{id:form.dataset.id,category:fields.category.value,day:fields.day.value,amount:amount('amount'),description:fields.description.value});
+        await update('finance/entry',{id:form.dataset.id,category:fields.category.value,day:fields.day.value,amount:amount('amount'),description:fields.description.value,source:fields.source.value});
       } else if(form.id==='stock-movement'){
         const kind=fields.kind.value;
         const quantity=fields.quantity.valueAsNumber;

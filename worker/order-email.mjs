@@ -13,7 +13,11 @@ function orderEmailTemplate(job, accountUrl, draft={}) {
     '<p style="color:#ebb36c">Tavernáculo</p><h1>'+orderEmailEscape(subject)+'</h1><p>'+orderEmailEscape(description)+'</p>'+
     '<p>Pedido '+orderEmailEscape(job.order_id)+'</p><p>Total <strong>'+orderEmailEscape(total)+'</strong></p>'+
     '<p><a style="color:#ebb36c" href="'+orderEmailEscape(accountUrl)+'">Acompanhar pedido</a></p></main></body></html>';
-  return {subject,text,html,description};
+  const source=draft.source || html.replace(orderEmailEscape(job.order_id),'{{order_id}}')
+    .replace(orderEmailEscape(total),'{{total}}').replace(orderEmailEscape(accountUrl),'{{account_url}}');
+  const tokens={order_id:job.order_id,total,account_url:accountUrl,subject};
+  const rendered=source.replace(/\{\{(order_id|total|account_url|subject)\}\}/g,(_,name)=>orderEmailEscape(tokens[name]));
+  return {subject,text,html:rendered,description,source};
 }
 
 function orderEmailPayload({subject,text,html}) {
@@ -25,9 +29,28 @@ async function adminOrderEmail(request,env,user,method) {
   const input=method==='POST'?await request.json():Object.fromEntries(new URL(request.url).searchParams);
   requireValue(['order-received','payment-confirmed'].includes(input.event),'Escolha um modelo válido.');
   const url=new URL('/minha-conta',env.TAVERN_STORE_ORIGIN||request.url).href;
+  const key='order_email_draft:'+input.event;
+  const saved=await readSetting(env.DB,key);
+  const draft={
+    subject:clean(input.subject??saved?.subject,100),
+    description:clean(input.description??saved?.description,600),
+    source:input.source??saved?.source
+  };
+  requireValue(draft.source===undefined || (typeof draft.source==='string' && draft.source.trim() && draft.source.length<=50000),
+    'Informe um HTML com até 50 mil caracteres.');
+  if(['save','publish'].includes(input.action)){
+    requireValue(method==='POST','Método inválido.',405);
+    if(input.action==='publish'){
+      requireValue(saved && saved.subject===draft.subject && saved.description===draft.description && saved.source===draft.source,
+        'Salve o rascunho antes de publicar.',409);
+      await writeSetting(env.DB,'order_email_published:'+input.event,saved);
+    } else {
+      await writeSetting(env.DB,key,draft);
+    }
+  }
   const template=orderEmailTemplate({
     event:input.event,order_id:'EXEMPLO-001',total_cents:1800
-  },url,{subject:clean(input.subject,100),description:clean(input.description,600)});
+  },url,draft);
   const configured=Boolean(env.TAVERN_RESEND_API_KEY&&env.TAVERN_ORDER_EMAIL_FROM);
   if(input.action==='test'){
     requireValue(method==='POST','Método inválido.',405);
@@ -62,7 +85,7 @@ async function drainOrderEmail(request,env) {
         method:'POST',
         headers:{Authorization:'Bearer '+env.TAVERN_RESEND_API_KEY,'Content-Type':'application/json',
           'Idempotency-Key':'tavernaculo/'+job.event+'/'+job.order_id},
-        body:JSON.stringify({from:env.TAVERN_ORDER_EMAIL_FROM,to:[job.recipient],...orderEmailPayload(orderEmailTemplate(job,accountUrl))}),
+        body:JSON.stringify({from:env.TAVERN_ORDER_EMAIL_FROM,to:[job.recipient],...orderEmailPayload(orderEmailTemplate(job,accountUrl,job.template||{}))}),
         signal:AbortSignal.timeout(12000)
       });
       if(response.ok) {

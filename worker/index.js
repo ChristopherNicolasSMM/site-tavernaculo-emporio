@@ -12,8 +12,7 @@ const headers = {'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-orig
 const json = (data, status = 200) => Response.json(data, {status, headers:{...headers,'Cache-Control':'no-store'}});
 function postgresDatabase(env) {
   if (!env.SUPABASE_URL || !env.TAVERN_SUPABASE_SERVER_KEY) throw new Error('A conexão PostgreSQL da loja não foi configurada.');
-  const gateway=env.TAVERN_RELATIONAL_READS==='1'?'tavernaculo_relational_database':'tavernaculo_database';
-  const endpoint = new URL('/rest/v1/rpc/'+gateway,env.SUPABASE_URL);
+  const endpoint = new URL('/rest/v1/rpc/tavernaculo_relational_database',env.SUPABASE_URL);
   async function execute(statements) {
     const operations=await Promise.all(statements.map(statement=>statement.operation()));
     const key=env.TAVERN_SUPABASE_SERVER_KEY;
@@ -140,11 +139,17 @@ async function manageEditablePage(request,db,user,method) {
   const draftKey='custom_page_draft:'+slug;
   const publicKey='custom_page_public:'+slug;
   if(method==='PUT'){
-    const {action,html}=await request.json();
-    requireValue(['save','publish','unpublish'].includes(action),'Ação inválida.');
-    if(action==='save'){
-      requireValue(typeof html==='string' && html.trim() && html.length<=50000,'Informe um HTML com até 50 mil caracteres.');
-      await writeSetting(db,draftKey,{html,updatedAt:new Date().toISOString(),actor:user.id});
+    const {action,html,version}=await request.json();
+    requireValue(['save','publish','unpublish','backup','restore'].includes(action),'Ação inválida.');
+    if(['save','backup','restore'].includes(action)){
+      const draft=await readSetting(db,draftKey);
+      const versions=draft?.versions||[];
+      const selected=versions.find(item=>item.id===version);
+      const content=action==='restore'?selected?.html:html;
+      requireValue(typeof content==='string' && content.trim() && content.length<=50000,'Informe um HTML com até 50 mil caracteres ou selecione uma versão.');
+      const updatedAt=new Date().toISOString();
+      if(action==='backup') versions.unshift({id:crypto.randomUUID(),date:updatedAt,html:content});
+      await writeSetting(db,draftKey,{html:content,updatedAt,actor:user.id,versions:versions.slice(0,10)});
     } else if(action==='publish'){
       const draft=await readSetting(db,draftKey);
       requireValue(draft?.html===html && Boolean(draft?.html),'Salve ou recarregue o rascunho antes de publicar.',409);
@@ -154,7 +159,35 @@ async function manageEditablePage(request,db,user,method) {
     }
   }
   const [draft,published]=await Promise.all([readSetting(db,draftKey),readSetting(db,publicKey)]);
-  return json({html:draft?.html||'',updatedAt:draft?.updatedAt||null,publishedAt:published?.updatedAt||null,path:'/paginas/'+slug});
+  return json({html:draft?.html||'',updatedAt:draft?.updatedAt||null,publishedAt:published?.updatedAt||null,versions:(draft?.versions||[]).map(({id,date})=>({id,date})),path:'/paginas/'+slug});
+}
+
+async function manageDeveloperFile(request,db,user,method) {
+  requireValue(['GET','PUT'].includes(method),'Método inválido.',405);
+  const path=new URL(request.url).searchParams.get('path')||'';
+  if(!path && method==='GET') return json({files:Object.keys(developerSources).sort()});
+  requireValue(Object.hasOwn(developerSources,path),'Arquivo indisponível.',404);
+  const key='developer_file:'+path;
+  const saved=await readSetting(db,key)||{draft:developerSources[path],versions:[]};
+  if(method==='PUT'){
+    const {action,content,version}=await request.json();
+    requireValue(['save','backup','restore'].includes(action),'Ação inválida.');
+    if(action==='restore'){
+      const previous=saved.versions.find(item=>item.id===version);
+      requireValue(previous,'Versão indisponível.',404);
+      saved.draft=previous.content;
+    } else {
+      requireValue(typeof content==='string' && content.length<=Math.max(300000,developerSources[path].length),
+        'O arquivo excede o limite do editor.');
+      saved.draft=content;
+      if(action==='backup'){
+        saved.versions.unshift({id:crypto.randomUUID(),date:new Date().toISOString(),actor:user.id,content});
+        saved.versions=saved.versions.slice(0,10);
+      }
+    }
+    await writeSetting(db,key,saved);
+  }
+  return json({content:saved.draft,versions:saved.versions.map(({id,date})=>({id,date}))});
 }
 
 async function showEditablePage(request,env,path) {
@@ -162,7 +195,7 @@ async function showEditablePage(request,env,path) {
   const pageHeaders={...headers,'Content-Security-Policy':editablePagePolicy+"; sandbox; frame-ancestors 'none'",
     'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8'};
   if(!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{...pageHeaders,Allow:'GET, HEAD'}});
-  const db=env.TAVERN_DATABASE==='postgres'?postgresDatabase(env):env.DB;
+  const db=postgresDatabase(env);
   const page=slug.length<=60 && editablePageSlug.test(slug) && await readSetting(db,'custom_page_public:'+slug);
   const missing='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Página indisponível</title><h1>Página indisponível</h1><p><a href="/">Voltar ao Tavernáculo</a></p></html>';
   return new Response(request.method==='HEAD'?null:page?.html||missing,{status:page?.html?200:404,headers:pageHeaders});
@@ -442,7 +475,6 @@ async function discountFor(db, value, subtotal) {
   return {code,amount:Math.min(subtotal,calculated)};
 }
 const catalogFormat = 'tavernaculo-catalog';
-const backupTables = ['products','settings','orders','accounts','coupons','email_identities','account_restrictions'];
 const importLimit = 750000;
 
 function downloadJSON(kind, data) {
@@ -450,29 +482,6 @@ function downloadJSON(kind, data) {
   const response = json({format:'tavernaculo-'+kind,version:1,exportedAt:now.toISOString(),...data});
   response.headers.set('Content-Disposition','attachment; filename="tavernaculo-'+kind+'-'+now.toISOString().slice(0,10)+'.json"');
   return response;
-}
-async function databaseBackup(db, usePostgres) {
-  if(usePostgres){
-    const {tables}=await db.prepare(`
-      SELECT jsonb_build_object(
-        'products', COALESCE((SELECT jsonb_agg(p) FROM products p), '[]'::jsonb),
-        'settings', COALESCE((SELECT jsonb_agg(s) FROM settings s), '[]'::jsonb),
-        'orders', COALESCE((SELECT jsonb_agg(o) FROM orders o), '[]'::jsonb),
-        'accounts', COALESCE((SELECT jsonb_agg(a) FROM accounts a), '[]'::jsonb),
-        'coupons', COALESCE((SELECT jsonb_agg(c) FROM coupons c), '[]'::jsonb),
-        'email_identities', COALESCE((SELECT jsonb_agg(e) FROM email_identities e), '[]'::jsonb),
-        'account_restrictions', COALESCE((SELECT jsonb_agg(r) FROM account_restrictions r), '[]'::jsonb),
-        'inventory', COALESCE((SELECT jsonb_agg(i) FROM inventory i), '[]'::jsonb),
-        'stock_reservations', COALESCE((SELECT jsonb_agg(r) FROM stock_reservations r), '[]'::jsonb),
-        'stock_movements', COALESCE((SELECT jsonb_agg(m) FROM stock_movements m), '[]'::jsonb),
-        'receipts', COALESCE((SELECT jsonb_agg(r) FROM receipts r), '[]'::jsonb),
-        'finance_entries', COALESCE((SELECT jsonb_agg(f) FROM finance_entries f), '[]'::jsonb)
-      ) AS tables
-    `).first();
-    return downloadJSON('backup',{version:2,tables,baseCatalog:catalog});
-  }
-  const snapshots = await db.batch(backupTables.map(table=>db.prepare('SELECT * FROM '+table)));
-  return downloadJSON('backup',{tables:Object.fromEntries(backupTables.map((table,index)=>[table,snapshots[index].results])),baseCatalog:catalog});
 }
 function productRecord(id, value, existing) {
   for(const name of ['inStock','seasonal','illustrative']) requireValue(value[name]===undefined || typeof value[name]==='boolean','Use true ou false no campo '+name+'.');
@@ -606,6 +615,10 @@ async function admin(request, env, path, method) {
   const logistics = {...logisticsDefaults,...await readSetting(db,'logistics_access')};
   const permissions = isAdmin ? Object.fromEntries(scopes.map(scope=>[scope,'edit'])) : logistics;
   const allowedTransitions = isAdmin ? transitions : {paid:['preparing'],preparing:['ready'],ready:['completed']};
+  if(path==='/api/admin/developer/files'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    return manageDeveloperFile(request,db,user,method);
+  }
   if(path==='/api/admin/developer/page'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     return manageEditablePage(request,db,user,method);
@@ -616,8 +629,6 @@ async function admin(request, env, path, method) {
   }
   if(path==='/api/admin/payments'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
-    requireValue(env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1',
-      'O painel de pagamentos requer o banco relacional.',503);
     if(method==='GET'){
       const params=new URL(request.url).searchParams;
       const filter=params.get('filter')||'all';
@@ -636,7 +647,6 @@ async function admin(request, env, path, method) {
   }
   if(path==='/api/admin/finance' || path==='/api/admin/finance/entry' || path==='/api/admin/finance/void'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
-    requireValue(env.TAVERN_DATABASE==='postgres','O financeiro requer o banco PostgreSQL.',503);
     if(path==='/api/admin/finance' && method==='GET'){
       const month=new URL(request.url).searchParams.get('month')||'';
       requireValue(/^20[0-9]{2}-(0[1-9]|1[0-2])$/.test(month),'Informe um mês válido.');
@@ -672,7 +682,6 @@ async function admin(request, env, path, method) {
   }
   if(path==='/api/admin/inventory' || path==='/api/admin/inventory/movement'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
-    requireValue(env.TAVERN_DATABASE==='postgres','O estoque requer o banco PostgreSQL.',503);
     if(path==='/api/admin/inventory' && method==='GET'){
       const [balances,movements]=await db.batch([
         db.prepare('SELECT product_id, quantity, reserved, available, unit_cost FROM stock_balances'),
@@ -701,11 +710,8 @@ async function admin(request, env, path, method) {
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     if(method==='GET') {
       if(path==='/api/admin/backup'){
-        if(env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1'){
-          const tables=await paymentRecord(env,'export',{},'tavernaculo_relational_backup');
-          return downloadJSON('backup',{version:3,tables,baseCatalog:catalog});
-        }
-        return databaseBackup(db,env.TAVERN_DATABASE==='postgres');
+        const tables=await paymentRecord(env,'export',{},'tavernaculo_relational_backup');
+        return downloadJSON('backup',{version:3,tables,baseCatalog:catalog});
       }
       return downloadJSON('catalog',{products:await products(db)});
     }
@@ -738,7 +744,7 @@ async function admin(request, env, path, method) {
   if (path === '/api/admin' && method === 'GET') {
     const allSettings = await config(db);
     const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
-    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,payments:env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1',inventory:env.TAVERN_DATABASE==='postgres'};
+    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,payments:true,inventory:true};
     if (isAdmin) {
       const [items,users,coupons,ordered] = await Promise.all([
         products(db,true),
@@ -863,8 +869,7 @@ async function admin(request, env, path, method) {
   }
   return json({error:'Página não encontrada.'},404);
 }
-const infinitePayEnabled = env => env.TAVERN_DATABASE==='postgres' &&
-  env.TAVERN_RELATIONAL_READS==='1' && env.TAVERN_INFINITEPAY_ENABLED==='1' &&
+const infinitePayEnabled = env => env.TAVERN_INFINITEPAY_ENABLED==='1' &&
   Boolean(env.TAVERN_INFINITEPAY_HANDLE && env.TAVERN_INFINITEPAY_API_KEY && env.TAVERN_STORE_ORIGIN && env.TAVERN_INFINITEPAY_WEBHOOK_URL);
 const orderIdentifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
@@ -903,7 +908,6 @@ async function reportCheckoutError(env,payload) {
 }
 
 async function infinitePayStatus(request,env){
-  requireValue(env.TAVERN_DATABASE==='postgres'&&env.TAVERN_RELATIONAL_READS==='1','Consulta indisponível.',503);
   const id=new URL(request.url).searchParams.get('id');
   requireValue(id&&orderIdentifier.test(id),'Pedido inválido.');
   const customer=await account(request,env,false);
@@ -986,11 +990,9 @@ async function api(request, env, path) {
   const settings=await config(db);
   if(path==='/api/catalog' && method==='GET'){
     const visible=(await products(db)).filter(p=>p.active);
-    if(env.TAVERN_DATABASE==='postgres'){
-      const {results}=await db.prepare('SELECT product_id, available FROM stock_balances').all();
-      const availability=new Map(results.map(row=>[row.product_id,row.available]));
-      for(const product of visible) if(availability.get(product.id)<=0) product.inStock=false;
-    }
+    const {results}=await db.prepare('SELECT product_id, available FROM stock_balances').all();
+    const availability=new Map(results.map(row=>[row.product_id,row.available]));
+    for(const product of visible) if(availability.get(product.id)<=0) product.inStock=false;
     return json({products:visible,backgrounds:settings.backgrounds,home:settings.home,delivery:settings.delivery!==null});
   }
   if(path==='/api/quote' && method==='POST') {
@@ -1104,7 +1106,7 @@ export default {
       if(path.startsWith('/api/')) {
         if(env.TAVERN_MAINTENANCE==='1' && request.method!=='GET') return json({error:'A loja está em manutenção. Tente novamente em alguns minutos.'},503);
         if(!adult) return json({error:'Confirme sua idade para acessar o Tavernáculo.'},403);
-        const runtime = env.TAVERN_DATABASE==='postgres' ? Object.assign(Object.create(env),{DB:postgresDatabase(env)}) : env;
+        const runtime = Object.assign(Object.create(env),{DB:postgresDatabase(env)});
         return await api(request,runtime,path);
       }
       if(path.startsWith('/media/') && (adult || path==='/media/logo')) {

@@ -5,7 +5,6 @@ import worker from '../dist/server/index.js';
 const origin='https://store.example';
 const id='12345678-0000-4000-8000-000000000001';
 const env={
-  TAVERN_DATABASE:'postgres', TAVERN_RELATIONAL_READS:'1',
   SUPABASE_URL:'https://db.example', TAVERN_SUPABASE_SERVER_KEY:'test-key',
   TAVERN_INFINITEPAY_ENABLED:'1', TAVERN_INFINITEPAY_HANDLE:'tavernaculo',
   TAVERN_INFINITEPAY_API_KEY:'test-provider-key', TAVERN_STORE_ORIGIN:origin,

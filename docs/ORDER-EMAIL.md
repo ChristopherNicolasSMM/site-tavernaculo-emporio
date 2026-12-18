@@ -15,7 +15,7 @@ A retentativa usa o mesmo conteúdo e a mesma chave. Manter estáveis os modelos
 
 ## Prévia e teste no painel
 
-Em **Administração → E-mails**, escolha um evento e edite o assunto e a mensagem para experimentar um rascunho. A prévia apresenta um pedido fictício. O botão de teste envia para o endereço da conta administrativa autenticada e fica disponível após a configuração do Resend. Os rascunhos da prévia duram enquanto a tela está aberta. Os envios automáticos usam os modelos do repositório.
+Em **Administração → E-mails**, escolha um evento e edite o assunto e a mensagem para experimentar um rascunho. A prévia apresenta um pedido fictício. O botão de teste envia para o endereço da conta administrativa autenticada e fica disponível após a configuração do Resend. Salve o rascunho antes de mudar de evento. Os envios automáticos usam o último modelo publicado ou o modelo padrão do repositório.
 
 ## Implantação em produção
 
@@ -76,3 +76,9 @@ select cron.schedule(
 - Confira a execução em **Supabase → Cron** e o resultado de cada mensagem em `tavernaculo_next.order_email_queue`. `provider_id` preenchido indica aceitação pelo Resend. A entrega é confirmada no painel do Resend ou na caixa de destino.
 - Se a fila registrar `provider_http_403`, verifique se o domínio do remetente está **Verified** e se a chave de API está ativa e tem acesso a esse domínio. Após a correção, confira a retentativa agendada em `next_attempt_at`. Evite recriar a cobrança ou o pedido para retestar o envio.
 - Na implantação de 18/12/2026, o Resend recusou inicialmente os dois testes porque a verificação DNS ainda estava pendente. Depois da verificação, a fila reprocessou os dois avisos do pedido de teste de R$ 1,00 e a chegada das mensagens foi confirmada.
+
+## Editar e publicar o HTML completo
+
+Em **Administração → E-mails**, escolha um evento, edite **HTML completo**, atualize a prévia com dados fictícios e salve o rascunho. Use `{{order_id}}`, `{{total}}`, `{{account_url}}` e `{{subject}}` para incluir dados do pedido. O campo de mensagem em texto simples é usado na versão alternativa do e-mail.
+
+Aplique a migração `19-order-email-template.sql` antes de liberar a publicação dos modelos. **Publicar modelo** ativa o rascunho salvo para os próximos eventos. A fila captura o modelo publicado quando a mensagem entra na fila e mantém a cópia nas retentativas. Os modelos sem personalização usam o HTML padrão do repositório.
