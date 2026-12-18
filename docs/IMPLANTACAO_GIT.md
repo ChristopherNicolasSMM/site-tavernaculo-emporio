@@ -52,7 +52,7 @@ Compare as quantidades de pedidos e itens, os valores vendidos, as reservas, o e
 | `TAVERN_SUPABASE_SERVER_KEY`, `TAVERN_ADMIN_KEY` | Chave privilegiada do Supabase e segredo para ativar o primeiro administrador. Cadastre como segredos do Site. |
 | `TAVERN_STORE_ORIGIN` | URL HTTPS pública do ambiente, sem caminho. |
 | `TAVERN_INFINITEPAY_ENABLED`, `TAVERN_INFINITEPAY_HANDLE`, `TAVERN_INFINITEPAY_API_KEY`, `TAVERN_INFINITEPAY_WEBHOOK_URL` | Configure a InfiniteTag sem cifrão, a chave como segredo e o webhook conforme o [guia de pagamentos](INFINITEPAY.md). Ative o Pix depois de validar a configuração. |
-| `TAVERN_RESEND_API_KEY`, `TAVERN_ORDER_EMAIL_FROM`, `TAVERN_ORDER_EMAIL_RUN_KEY` | Cadastre a chave do provedor, o remetente verificado e o segredo do agendador. Configure a chamada periódica depois da publicação, conforme o [guia de e-mails](ORDER-EMAIL.md). |
+| `TAVERN_RESEND_API_KEY`, `TAVERN_ORDER_EMAIL_FROM`, `TAVERN_ORDER_EMAIL_RUN_KEY` | Cadastre a chave do provedor, o remetente verificado e o segredo do agendador. Configure a chamada periódica depois da publicação, conforme o [roteiro de e-mails em produção](ORDER-EMAIL.md#implantação-em-produção), com DNS na Hostinger, segredos do Site e agendamento com Supabase Vault. |
 
 No Supabase Auth, ajuste a URL do site, os redirecionamentos autorizados, o SMTP e os [modelos de autenticação](../supabase/templates/). Nas variáveis do Site, use segredos para chaves privilegiadas. As alterações de variáveis no Sites entram em vigor na publicação seguinte.
 
