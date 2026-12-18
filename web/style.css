@@ -147,7 +147,7 @@ summary{cursor:pointer;color:var(--gold)}
 .order-history summary{margin-bottom:.3rem}
 .order-history p,.order-history ul{margin-top:.65rem}
 /* Keep the admin menu independent of the storefront header navigation. */
-.admin-layout{display:grid;gap:1.25rem;align-items:start}
+.admin-layout{display:grid;gap:clamp(1.25rem,2.4vw,2rem);align-items:start}
 .admin-menu{display:block;border:1px solid var(--line);background:var(--panel);border-radius:8px}
 .admin-menu details+details{border-top:1px solid var(--line)}
 .admin-menu summary{padding:.7rem .9rem;font-weight:700;cursor:pointer}
@@ -156,7 +156,7 @@ summary{cursor:pointer;color:var(--gold)}
 .admin-menu button:hover{border-color:var(--line);color:var(--gold)}
 .admin-menu button[aria-current="page"]{background:var(--gold);color:var(--ink);font-weight:700}
 .admin-main{min-width:0}
-.admin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}
+.admin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1.2rem}
 .admin-toolbar h2{margin:0}
 @media(min-width:900px){
   .admin-layout{grid-template-columns:13rem minmax(0,1fr)}
@@ -219,8 +219,8 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .pairing-note{margin:0 0 1rem}
 .flavor-list .product-badges{margin:.35rem 0 0}
 .admin-directory{margin-top:1rem}
-.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:.75rem;padding:1rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.admin-directory #admin-count{margin:.65rem 0}
+.admin-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:1rem;padding:1.1rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.admin-directory #admin-count{margin:1rem 0 .65rem}
 .admin-record summary{padding:.15rem 0}
 .admin-record summary span{display:block;margin:.22rem 0 .45rem;color:var(--muted);font-size:.88rem}
 .admin-record form,.admin-record-actions{margin-top:.7rem}
@@ -327,9 +327,24 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .stock-table td{overflow-wrap:anywhere}
 .stock-table tbody tr:hover{background:var(--bg)}
 
-.email-editor-grid{display:grid;gap:1rem}
-.email-editor-grid iframe{width:100%;min-height:330px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
-@media(min-width:1000px){.email-editor-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}}
+#admin-content .stack{gap:1.15rem}
+#admin-content .actions{column-gap:.65rem;row-gap:.6rem}
+#admin-content [data-email-view-content]{margin-top:1.25rem;min-width:0}
+#admin-content [data-developer-pages]+form{margin-top:1.4rem}
+#admin-content .stock-table th,#admin-content .stock-table td{padding:.75rem .7rem}
+.admin-product-table td{vertical-align:middle}
+.admin-product-actions{display:flex;flex-wrap:nowrap;gap:.45rem}
+.admin-icon-button{width:44px;height:44px;padding:0;flex:none}
+.admin-icon-button[data-remove-product]{color:#f5bbb0}
+.admin-action-hint{position:fixed;z-index:20;pointer-events:none;padding:.35rem .55rem;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--cream);white-space:nowrap;font-size:.8rem;box-shadow:0 .25rem .7rem #0008}
+.email-editor-grid{display:grid;gap:1.2rem;align-items:start;min-width:0}
+.email-editor-grid>label,.email-preview-pane{display:grid;grid-template-rows:auto minmax(0,1fr);gap:.4rem;min-width:0;margin:0}
+.email-preview-pane>span{color:var(--muted)}
+.email-editor-grid textarea,.email-editor-grid iframe{width:100%;height:clamp(22rem,52vh,30rem);min-height:0;margin:0}
+.email-editor-grid textarea{font-family:ui-monospace,monospace;font-size:.88rem;line-height:1.5;resize:vertical}
+.email-editor-grid iframe{display:block;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
+.email-variables{margin:0;overflow-wrap:anywhere}
+@media(min-width:1000px){.email-editor-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 
 .developer-tree{max-height:22rem;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:.6rem}
 .developer-tree details>div{padding-inline-start:1rem}

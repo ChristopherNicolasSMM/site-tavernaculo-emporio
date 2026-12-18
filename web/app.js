@@ -975,6 +975,14 @@ async function admin() {
   page('<h1>Administração</h1><p class="muted">Grupo '+roleNames[data.role]+' · <a href="/minha-conta">Minha conta</a></p><div id="admin-content"></div>');
   const content=main.querySelector('#admin-content');
   let tab=new URL(location.href).searchParams.get('secao')||'orders';
+  function clearInactiveEmailFilters(url,section){
+    if(section==='orderEmail') return;
+    for(const key of ['emailView','emailOrder','emailEvent','emailStatus','emailFrom','emailTo','emailPage']) url.searchParams.delete(key);
+  }
+  const adminURL=new URL(location.href);
+  clearInactiveEmailFilters(adminURL,tab);
+  if(adminURL.href!==location.href) history.replaceState(history.state,'',adminURL);
+
   const statusLabel = status => data.statuses[status];
   const actionNames={paid:'Confirmar pagamento',preparing:'Marcar em preparo',ready:'Marcar como pronto',completed:'Concluir pedido',cancelled:'Cancelar pedido'};
   function orders(items){
@@ -1134,18 +1142,48 @@ async function admin() {
     }
   }
   let productRows=[];
+  const productActions={
+    'quick-product':['Edição rápida','<path d="m13 2-8 12h7l-1 8 8-12h-7z"/>'],
+    'edit-product':['Ficha completa','<path d="M13 3H6v18h12V8zM13 3v5h5M9 12h6M9 16h6"/>'],
+    'remove-product':['Excluir produto','<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>'],
+    restore:['Restaurar produto','<path d="M4 11a8 8 0 1 1 2 6M4 5v6h6"/>']
+  };
+  function productAction(action,id){
+    const [label,icon]=productActions[action];
+    return '<button type="button" class="admin-icon-button" data-'+action+'="'+id+'" aria-label="'+label+'" data-admin-hint="'+label+'">'+
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icon+'</svg></button>';
+  }
+  const actionHint=document.createElement('span');
+  actionHint.className='admin-action-hint';
+  actionHint.hidden=true;
+  actionHint.setAttribute('aria-hidden','true');
+  content.append(actionHint);
+  function showActionHint(event){
+    const button=event.target.closest('[data-admin-hint]');
+    if(!button) return;
+    if(!actionHint.isConnected) content.append(actionHint);
+    actionHint.textContent=button.dataset.adminHint;
+    actionHint.hidden=false;
+    const rect=button.getBoundingClientRect();
+    const width=actionHint.offsetWidth;
+    actionHint.style.left=Math.max(8,Math.min(innerWidth-width-8,rect.left+(rect.width-width)/2))+'px';
+    actionHint.style.top=(rect.top>actionHint.offsetHeight+8?rect.top-actionHint.offsetHeight-6:rect.bottom+6)+'px';
+  }
+  const hideActionHint=()=>{actionHint.hidden=true;};
+  for(const event of ['pointerover','focusin']) content.addEventListener(event,showActionHint);
+  for(const event of ['pointerout','focusout','pointerdown','scroll']) content.addEventListener(event,hideActionHint,true);
   function productsList(items){
     const rows=items.map(p=>{
       const id=esc(p.id);
       const state=p.deleted?'Na lixeira':!p.active?'Oculto':!p.inStock?'Fora de estoque':'Na vitrine';
-      const action=p.deleted?'<button type="button" data-restore="'+id+'">Restaurar</button>':
-        '<button type="button" data-quick-product="'+id+'">Edição rápida</button><button type="button" data-edit-product="'+id+'">Ficha completa</button>'+
-        (p.hasOrders?'':'<button type="button" data-remove-product="'+id+'">Excluir</button>');
+      const action=p.deleted?productAction('restore',id):
+        productAction('quick-product',id)+productAction('edit-product',id)+
+        (p.hasOrders?'':productAction('remove-product',id));
       return '<tr><th scope="row">'+esc(p.name)+'<br><small class="muted">'+id+'</small></th><td>'+esc(p.brand)+'<br>'+
         esc(p.category)+'</td><td>'+state+'</td><td>'+(p.price===null?'A confirmar':money(p.price))+'</td><td>'+
-        (p.promo===null?'—':money(p.promo))+'</td><td><div class="actions">'+action+'</div></td></tr>';
+        (p.promo===null?'—':money(p.promo))+'</td><td><div class="admin-product-actions">'+action+'</div></td></tr>';
     }).join('');
-    return '<div class="stock-table-scroll" role="region" aria-label="Produtos" tabindex="0"><table class="stock-table">'+
+    return '<div class="stock-table-scroll" role="region" aria-label="Produtos" tabindex="0"><table class="stock-table admin-product-table">'+
       '<thead><tr><th scope="col">Produto e SKU</th><th scope="col">Marca e categoria</th><th scope="col">Situação</th>'+
       '<th scope="col">Preço</th><th scope="col">Promoção</th><th scope="col">Ações</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
@@ -1618,9 +1656,8 @@ async function admin() {
       <label>Assunto<input name="subject" required maxlength="100"></label>
       <label>Mensagem em texto simples<textarea name="description" required maxlength="600" rows="3"></textarea></label>
       <div class="email-editor-grid"><label>HTML completo<textarea name="source" required maxlength="50000" rows="16" spellcheck="false"></textarea></label>
-      <iframe sandbox="" title="Prévia do e-mail"></iframe></div>
-      <p>Variáveis do HTML <code>{{order_id}}</code>, <code>{{total}}</code>, <code>{{account_url}}</code> e <code>{{subject}}</code>.</p>
-      <p>Edite um rascunho e teste com os dados de um pedido fictício.</p>
+      <div class="email-preview-pane"><span>Prévia do e-mail</span><iframe sandbox="" title="Prévia do e-mail"></iframe></div></div>
+      <p class="muted email-variables">Variáveis do HTML <code>{{order_id}}</code>, <code>{{total}}</code>, <code>{{account_url}}</code> e <code>{{subject}}</code>.</p>
       <div class="actions"><button name="preview" type="submit" value="preview">Atualizar prévia</button>
       <button type="submit" value="save">Salvar rascunho</button><button type="submit" value="publish">Publicar modelo</button>
       <button name="send" type="submit" value="test" disabled>Enviar teste para minha conta</button></div>
@@ -2098,7 +2135,8 @@ async function admin() {
       tab=button.dataset.tab;
       const url=new URL(location.href);
       url.searchParams.set('secao',tab);
-      history.replaceState(null,'',url);
+      clearInactiveEmailFilters(url,tab);
+      history.replaceState(history.state,'',url);
       draw();
       content.querySelector('#admin-section-title').focus();
       return;
