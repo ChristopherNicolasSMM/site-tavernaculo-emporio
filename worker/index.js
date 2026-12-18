@@ -159,6 +159,12 @@ async function manageEditablePage(request,db,user,method) {
     }
   }
   const [draft,published]=await Promise.all([readSetting(db,draftKey),readSetting(db,publicKey)]);
+  const reference=url.searchParams.get('reference');
+  if(method==='GET' && reference){
+    const html=reference==='published'?published?.html:draft?.versions?.find(item=>item.id===reference)?.html;
+    requireValue(typeof html==='string','Versão indisponível.',404);
+    return json({content:html});
+  }
   return json({html:draft?.html||'',updatedAt:draft?.updatedAt||null,publishedAt:published?.updatedAt||null,versions:(draft?.versions||[]).map(({id,date})=>({id,date})),path:'/paginas/'+slug});
 }
 
@@ -169,6 +175,12 @@ async function manageDeveloperFile(request,db,user,method) {
   requireValue(Object.hasOwn(developerSources,path),'Arquivo indisponível.',404);
   const key='developer_file:'+path;
   const saved=await readSetting(db,key)||{draft:developerSources[path],versions:[]};
+  const reference=new URL(request.url).searchParams.get('reference');
+  if(method==='GET' && reference){
+    const content=reference==='published'?developerSources[path]:saved.versions.find(item=>item.id===reference)?.content;
+    requireValue(typeof content==='string','Versão indisponível.',404);
+    return json({content});
+  }
   if(method==='PUT'){
     const {action,content,version}=await request.json();
     requireValue(['save','backup','restore'].includes(action),'Ação inválida.');
@@ -619,9 +631,35 @@ async function admin(request, env, path, method) {
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     return manageDeveloperFile(request,db,user,method);
   }
+  if(path==='/api/admin/developer/pages' && method==='GET'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    const params=new URL(request.url).searchParams;
+    const page=Number(params.get('page')??1);
+    requireValue(Number.isSafeInteger(page)&&page>=1&&page<=2147483647,'Página inválida.');
+    const status=params.get('status')||'';
+    requireValue(['','draft','published'].includes(status),'Situação inválida.');
+    return json(await paymentRecord(env,'list',{page,status,q:clean(params.get('q'),120)},'tavernaculo_developer_pages'));
+  }
   if(path==='/api/admin/developer/page'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     return manageEditablePage(request,db,user,method);
+  }
+  if(path==='/api/admin/order-email/history' && method==='GET'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    const params=new URL(request.url).searchParams;
+    const page=Number(params.get('page')??1);
+    requireValue(Number.isSafeInteger(page)&&page>=1&&page<=2147483647,'Página inválida.');
+    const filters={page,event:clean(params.get('event'),32),status:clean(params.get('status'),16),
+      order:clean(params.get('order'),60),from:params.get('from')||'',to:params.get('to')||''};
+    requireValue(['','order-received','payment-confirmed'].includes(filters.event),'Evento inválido.');
+    requireValue(['','accepted','failed','retry','pending'].includes(filters.status),'Situação inválida.');
+    for(const day of [filters.from,filters.to]){
+      if(!day) continue;
+      const date=new Date(day+'T00:00:00Z');
+      requireValue(/^20\d{2}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day,'Informe uma data válida.');
+    }
+    requireValue(!filters.from||!filters.to||filters.from<=filters.to,'A data inicial deve anteceder a final.');
+    return json(await paymentRecord(env,'list',filters,'tavernaculo_order_email_history'));
   }
   if(path==='/api/admin/order-email'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
@@ -683,11 +721,23 @@ async function admin(request, env, path, method) {
   if(path==='/api/admin/inventory' || path==='/api/admin/inventory/movement'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     if(path==='/api/admin/inventory' && method==='GET'){
-      const [balances,movements]=await db.batch([
-        db.prepare('SELECT product_id, quantity, reserved, available, unit_cost FROM stock_balances'),
-        db.prepare('SELECT id, product_id, order_id, actor_id, kind, quantity, unit_cost, reason, created_at FROM stock_movements ORDER BY created_at DESC LIMIT 50')
-      ]);
-      return json({balances:balances.results,movements:movements.results});
+      const params=new URL(request.url).searchParams;
+      const grid=params.get('grid');
+      requireValue(['balances','movements'].includes(grid),'Selecione uma consulta de estoque.');
+      const page=Number(params.get('page')??1);
+      requireValue(Number.isSafeInteger(page)&&page>=1&&page<=2147483647,'Página inválida.');
+      const filters={page,search:clean(params.get('search'),120),status:params.get('status')||'',kind:params.get('kind')||'',
+        from:params.get('from')||'',to:params.get('to')||''};
+      requireValue(['','available','unavailable','reserved'].includes(filters.status),'Disponibilidade inválida.');
+      requireValue(['','entry','loss','adjustment','return','sale'].includes(filters.kind),'Tipo de movimento inválido.');
+      for(const day of [filters.from,filters.to]){
+        if(!day) continue;
+        const date=new Date(day+'T00:00:00Z');
+        requireValue(/^20\d{2}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===day,
+          'Informe uma data válida.');
+      }
+      requireValue(!filters.from||!filters.to||filters.from<=filters.to,'A data inicial deve anteceder a final.');
+      return json(await paymentRecord(env,grid,filters,'tavernaculo_inventory_grid'));
     }
     requireValue(path==='/api/admin/inventory/movement' && method==='PUT','Método indisponível.',405);
     const {id,productId,kind,quantity,unitCost,reason}=await readBody(request);
@@ -718,6 +768,20 @@ async function admin(request, env, path, method) {
     if(method==='PUT' && path==='/api/admin/catalog-file') return importCatalog(request,db);
     return json({error:'Método indisponível.'},405);
   }
+  if(path==='/api/admin/products' && method==='GET'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    const params=new URL(request.url).searchParams;
+    const id=clean(params.get('id'),60);
+    if(id){
+      const product=await paymentRecord(env,'detail',{id},'tavernaculo_admin_products');
+      requireValue(product&&!product.deleted,'Produto indisponível.',404);
+      return json(product);
+    }
+    const page=Number(params.get('page')??1);
+    requireValue(Number.isSafeInteger(page)&&page>=1&&page<=2147483647,'Página inválida.');
+    return json(await paymentRecord(env,'list',{page,q:clean(params.get('q'),120),status:clean(params.get('status'),20),
+      brand:clean(params.get('brand'),60),category:clean(params.get('category'),60)},'tavernaculo_admin_products'));
+  }
   if(path==='/api/admin/orders' && method==='GET'){
     const params=new URL(request.url).searchParams;
     const status=params.get('status')||'';
@@ -746,16 +810,14 @@ async function admin(request, env, path, method) {
     const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
     const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,payments:true,inventory:true};
     if (isAdmin) {
-      const [items,users,coupons,ordered] = await Promise.all([
-        products(db,true),
+      const [items,users,coupons] = await Promise.all([
+        paymentRecord(env,'options',{},'tavernaculo_admin_products'),
         db.prepare(`SELECT a.id,a.email,a.role,json_extract(a.profile,'$.name') AS name,json_extract(a.profile,'$.phone') AS phone,
           r.kind AS restriction,r.expires_at AS restrictionUntil,r.reason AS restrictionReason
           FROM accounts a LEFT JOIN account_restrictions r ON r.account_id=a.id AND (r.expires_at IS NULL OR r.expires_at>?) ORDER BY a.email`).bind(Date.now()).all(),
-        db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all(),
-        db.prepare(orderedProductIds).all()
+        db.prepare('SELECT code,kind,amount,active FROM coupons ORDER BY code').all()
       ]);
-      const linked=new Set(ordered.results.map(row=>row.id));
-      Object.assign(data,{products:items.map(item=>({...item,hasOrders:linked.has(item.id)})),users:users.results,coupons:coupons.results,logistics,home:allSettings.home});
+      Object.assign(data,{products:items,users:users.results,coupons:coupons.results,logistics,home:allSettings.home});
     }
     return json(data);
   }
@@ -848,9 +910,19 @@ async function admin(request, env, path, method) {
     await productRemoval(db,clean(value.id,60),value.restore);
     return json({ok:true});
   }
+  if(path==='/api/admin/product-quick'){
+    const id=clean(value.id,60);
+    requireValue(typeof value.active==='boolean','Informe a visibilidade do produto.');
+    const price=value.price===null?null:cents(value.price);
+    const promo=value.promo===null?null:cents(value.promo);
+    requireValue(promo===null || price!==null && promo<price,'O preço promocional precisa ser menor que o preço normal.');
+    const result=await paymentRecord(env,'quick',{id,price,promo,active:value.active},'tavernaculo_admin_products');
+    requireValue(result.ok,'Produto indisponível.',404);
+    return json(result);
+  }
   if(path==='/api/admin/product') {
     const id=clean(value.id,60)||crypto.randomUUID();
-    const existing=(await products(db,true)).find(p=>p.id===id);
+    const existing=await paymentRecord(env,'detail',{id},'tavernaculo_admin_products');
     requireValue(!existing?.deleted,'Restaure o produto antes de editar.',409);
     const product=productRecord(id,value,existing);
     const result=await db.prepare("INSERT INTO products VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data WHERE COALESCE(json_extract(products.data,'$.deleted'),0)=0")
@@ -882,7 +954,7 @@ async function paymentRecord(env,action,payload,rpc='tavernaculo_infinitepay') {
     body:JSON.stringify({action,payload}),
     signal:AbortSignal.timeout(12000)
   });
-  if(!response.ok) throw new Error('Falha ao registrar pagamento no PostgreSQL.');
+  if(!response.ok) throw new Error('Falha na consulta ao PostgreSQL.');
   return response.json();
 }
 

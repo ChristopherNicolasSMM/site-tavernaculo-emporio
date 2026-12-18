@@ -1133,21 +1133,41 @@ async function admin() {
       input.disabled=false;
     }
   }
+  let productRows=[];
   function productsList(items){
-    return items.map(p=>{
-      const state=p.deleted?'Na lixeira':p.active===false?'Oculto':p.inStock===false?'Fora de estoque':'Na vitrine';
-      const action=p.deleted
-        ? '<button type="button" data-restore="'+esc(p.id)+'">Restaurar produto</button>'
-        : p.hasOrders
-          ? '<p class="muted">Este produto tem pedidos vinculados. Para removê-lo da vitrine, desmarque “Exibir no catálogo”.</p>'
-          : '<button type="button" class="remove-product" data-remove-product="'+esc(p.id)+'">Excluir produto</button>';
-      return '<article class="panel admin-record product-admin-card"><div><strong>'+esc(p.name)+'</strong><p class="muted">'+esc(p.brand)+' · '+esc(p.category)+' · '+state+' · '+(p.price===null?'Preço a confirmar':money(priceOf(p)))+'</p></div>'+
-        '<div class="actions admin-record-actions">'+(!p.deleted?'<button type="button" data-edit-product="'+esc(p.id)+'">Editar</button>':'')+action+'</div></article>';
+    const rows=items.map(p=>{
+      const id=esc(p.id);
+      const state=p.deleted?'Na lixeira':!p.active?'Oculto':!p.inStock?'Fora de estoque':'Na vitrine';
+      const action=p.deleted?'<button type="button" data-restore="'+id+'">Restaurar</button>':
+        '<button type="button" data-quick-product="'+id+'">Edição rápida</button><button type="button" data-edit-product="'+id+'">Ficha completa</button>'+
+        (p.hasOrders?'':'<button type="button" data-remove-product="'+id+'">Excluir</button>');
+      return '<tr><th scope="row">'+esc(p.name)+'<br><small class="muted">'+id+'</small></th><td>'+esc(p.brand)+'<br>'+
+        esc(p.category)+'</td><td>'+state+'</td><td>'+(p.price===null?'A confirmar':money(p.price))+'</td><td>'+
+        (p.promo===null?'—':money(p.promo))+'</td><td><div class="actions">'+action+'</div></td></tr>';
     }).join('');
+    return '<div class="stock-table-scroll" role="region" aria-label="Produtos" tabindex="0"><table class="stock-table">'+
+      '<thead><tr><th scope="col">Produto e SKU</th><th scope="col">Marca e categoria</th><th scope="col">Situação</th>'+
+      '<th scope="col">Preço</th><th scope="col">Promoção</th><th scope="col">Ações</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }
   const pageSize=12;
-  const listState={products:{q:'',status:'',brand:'',category:'',page:1},users:{q:'',status:'',access:'',page:1},orders:{q:'',status:'pending',page:1},coupons:{q:'',status:'',page:1}};
   const availableStatus={all:'Incluir a lixeira',active:'Na vitrine',out:'Fora de estoque',hidden:'Ocultos',seasonal:'Sazonais',deleted:'Lixeira'};
+  const productURL=new URLSearchParams(location.search);
+  const initialProductStatus=productURL.get('productStatus');
+  const listState={products:{q:productURL.get('productSearch')||'',
+    status:Object.hasOwn(availableStatus,initialProductStatus)?initialProductStatus:'',
+    brand:productURL.get('productBrand')||'',category:productURL.get('productCategory')||'',
+    page:Math.max(1,Math.min(2147483647,parseInt(productURL.get('productPage'),10)||1))},
+    users:{q:'',status:'',access:'',page:1},orders:{q:'',status:'pending',page:1},coupons:{q:'',status:'',page:1}};
+  function saveProductURL(){
+    const url=new URL(location.href);
+    const state=listState.products;
+    for(const [key,value] of Object.entries({productSearch:state.q,productStatus:state.status,productBrand:state.brand,
+      productCategory:state.category,productPage:state.page===1?'':state.page})){
+      if(value) url.searchParams.set(key,value);
+      else url.searchParams.delete(key);
+    }
+    history.replaceState(history.state,'',url);
+  }
   const orderQueues = {
     pending:'Novos', paid:'Pagos', preparing:'Em preparo', ready:'Prontos',
     completed:'Concluídos', cancelled:'Cancelados', all:'Todos'
@@ -1163,7 +1183,7 @@ async function admin() {
   function filters(key) {
     const state=listState[key];
     const labels={
-      products:['Buscar produto','Nome, estilo ou marca','Situação','Produtos cadastrados',availableStatus],
+      products:['Buscar produto','Nome, SKU, marca ou estilo','Situação','Produtos cadastrados',availableStatus],
       users:['Buscar usuário','Nome, e-mail ou telefone','Grupo','Todos os grupos',roleNames],
       orders:['Buscar pedido','Código, cliente ou telefone','Status','Todos os status',data.statuses],
       coupons:['Buscar cupom','Digite o código','Situação','Todos os cupons',{active:'Ativos',inactive:'Inativos'}]
@@ -1176,12 +1196,6 @@ async function admin() {
       '</div>'+(key==='orders'?orderQueueTabs():'')+'<p id="admin-count" class="muted" role="status"></p><div id="admin-results"></div><div id="admin-pagination" class="actions"></div></section>';
   }
   function localList(key,state) {
-    if(key==='products'){
-      const conditions={all:()=>true,active:p=>p.active!==false,out:p=>p.inStock===false,hidden:p=>p.active===false,seasonal:p=>p.seasonal,deleted:p=>p.deleted};
-      return data.products.filter(p=>(state.status==='all'||state.status==='deleted'||!p.deleted)&&
-        (!state.status||conditions[state.status](p))&&(!state.brand||p.brand===state.brand)&&(!state.category||p.category===state.category)&&
-        searchMatches(state.q,[p.name,p.brand,p.category,p.style,p.id])).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
-    }
     if(key==='users') return data.users.filter(u=>(!state.status||u.role===state.status)&&(!state.access||(u.restriction||'active')===state.access)&&searchMatches(state.q,[u.name,u.email,u.phone]));
     return data.coupons.filter(c=>(!state.status||Boolean(c.active)===(state.status==='active'))&&searchMatches(state.q,[c.code]));
   }
@@ -1212,6 +1226,17 @@ async function admin() {
           }
         }
       } catch(error){if(request===listRequest) counter.textContent=error.message;return;}
+    } else if(key==='products'){
+      counter.textContent='Buscando produtos…';
+      results.replaceChildren();pagination.replaceChildren();
+      try{
+        const result=await api('admin/products?'+new URLSearchParams(state));
+        if(request!==listRequest || !results.isConnected) return;
+        ({total,products:items}=result);
+        productRows=items;
+        state.page=result.page;
+        saveProductURL();
+      } catch(error){if(request===listRequest && results.isConnected) counter.textContent=error.message;return;}
     } else {
       const filtered=localList(key,state);
       total=filtered.length;
@@ -1225,16 +1250,15 @@ async function admin() {
     pagination.innerHTML=pages>1?'<button type="button" data-list-page="-1" '+(state.page===1?'disabled':'')+'>Anterior</button><span>Página '+state.page+' de '+pages+'</span><button type="button" data-list-page="1" '+(state.page===pages?'disabled':'')+'>Próxima</button>':'';
   }
   const movementLabels={entry:'Entrada',loss:'Perda',adjustment:'Ajuste',return:'Devolução',sale:'Venda'};
-  const stockFilters={balanceSearch:'',balanceStatus:'',movementSearch:'',movementKind:'',movementFrom:'',movementTo:''};
-  const stockDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
-  async function drawInventory(){
+  function drawInventory(){
     const section=content.querySelector('[data-inventory]');
-    try {
-      const {balances,movements}=await api('admin/inventory');
-      if(!section.isConnected) return;
-      const productById=new Map(data.products.map(product=>[product.id,product]));
-      const productName=id=>productById.get(id)?.name??id;
-      const productSearch=id=>[productName(id),id,productById.get(id)?.brand,productById.get(id)?.category];
+    const params=new URLSearchParams(location.search);
+    let grid=params.get('stockGrid')==='movements'?'movements':'balances';
+    let pageNumber=Math.min(2147483647,Math.max(1,parseInt(params.get('stockPage'),10)||1));
+    const filterKeys={balanceSearch:'stockSearch',balanceStatus:'stockStatus',movementSearch:'movementSearch',
+      movementKind:'movementKind',movementFrom:'movementFrom',movementTo:'movementTo'};
+    let request=0;
+    let timer;
       const options=data.products.filter(product=>!product.deleted).map(product=>
         '<option value="'+esc(product.id)+'">'+esc(product.name+' · '+product.brand)+'</option>').join('');
       section.innerHTML=`
@@ -1249,7 +1273,11 @@ async function admin() {
         <label>Motivo ou referência<input name="reason" maxlength="200" required></label>
         <button type="submit" class="primary">Registrar movimento</button>
       </form>
-      <section class="stack" aria-labelledby="stock-balances-title">
+      <div class="actions" aria-label="Consultas de estoque">
+        <button type="button" data-stock-grid="balances">Saldos</button>
+        <button type="button" data-stock-grid="movements">Movimentos</button>
+      </div>
+      <section class="stack" data-stock-panel="balances" aria-labelledby="stock-balances-title">
         <h3 id="stock-balances-title">Saldos</h3>
         <div class="row">
           <label>Buscar saldo<input type="search" data-stock-filter="balanceSearch" placeholder="Produto, marca ou código"></label>
@@ -1264,8 +1292,8 @@ async function admin() {
           <tbody data-stock-rows="balance"></tbody></table>
         </div>
       </section>
-      <section class="stack" aria-labelledby="stock-movements-title">
-        <h3 id="stock-movements-title">Movimentos recentes</h3>
+      <section class="stack" data-stock-panel="movements" aria-labelledby="stock-movements-title">
+        <h3 id="stock-movements-title">Histórico de movimentos</h3>
         <div class="row">
           <label>Buscar movimento<input type="search" data-stock-filter="movementSearch" placeholder="Produto, motivo ou pedido"></label>
           <label>Tipo de movimento<select data-stock-filter="movementKind"><option value="">Todos</option>${selectOptions(movementLabels,'')}</select></label>
@@ -1280,52 +1308,98 @@ async function admin() {
       </section>`;
 
       const form=section.querySelector('#stock-movement');
-      const matches=(query,values)=>norm(query).trim().split(/\s+/).every(term=>norm(values.join(' ')).includes(term));
-      const empty=(columns,message)=>'<tr><td colspan="'+columns+'">'+message+'</td></tr>';
-      function showRows(grid,rows,total,fallback){
-        section.querySelector('[data-stock-rows="'+grid+'"]').innerHTML=rows.join('')||fallback;
-        section.querySelector('[data-stock-count="'+grid+'"]').textContent=
-          rows.length+' de '+total+(grid==='movement'?' movimentos recentes':' saldos');
+      section.insertAdjacentHTML('beforeend','<div class="actions" data-stock-pagination></div>');
+      form.insertAdjacentHTML('beforeend','<p class="muted" data-stock-selected hidden></p>');
+      const selected=form.querySelector('[data-stock-selected]');
+      const paging=section.querySelector('[data-stock-pagination]');
+      const controls=Object.fromEntries([...section.querySelectorAll('[data-stock-filter]')].map(field=>[field.dataset.stockFilter,field]));
+      function saveStockURL(){
+        const url=new URL(location.href);
+        url.searchParams.set('stockGrid',grid);
+        url.searchParams.set('stockPage',pageNumber);
+        for(const [name,key] of Object.entries(filterKeys)){
+          const value=controls[name].value.trim();
+          if(value) url.searchParams.set(key,value);
+          else url.searchParams.delete(key);
+        }
+        history.replaceState(history.state,'',url);
       }
-      function renderStock(){
-        const available={available:item=>item.available>0,unavailable:item=>item.available<=0,reserved:item=>item.reserved>0};
-        const balanceRows=balances.filter(item=>
-          matches(stockFilters.balanceSearch,productSearch(item.product_id)) &&
-          (!stockFilters.balanceStatus || available[stockFilters.balanceStatus](item)));
-        showRows('balance',balanceRows.map(item=>{
-          const product=productById.get(item.product_id);
-          const label=esc(productName(item.product_id));
-          const action=product && !product.deleted?
-            '<button type="button" data-stock-launch="'+esc(item.product_id)+'" aria-label="Lançar movimento para '+label+'">Lançar</button>':'—';
-          return '<tr><th scope="row">'+label+'</th><td>'+esc(item.available)+'</td><td>'+esc(item.reserved)+'</td><td>'+esc(item.quantity)+'</td><td>'+action+'</td></tr>';
-        }),balances.length,empty(5,balances.length?'Nenhum saldo corresponde à busca.':'Nenhum produto com estoque registrado.'));
-        const movementRows=movements.filter(item=>{
-          const day=stockDay.format(new Date(item.created_at));
-          return matches(stockFilters.movementSearch,[...productSearch(item.product_id),movementLabels[item.kind],item.reason,item.order_id]) &&
-            (!stockFilters.movementKind || stockFilters.movementKind===item.kind) &&
-            (!stockFilters.movementFrom || day>=stockFilters.movementFrom) &&
-            (!stockFilters.movementTo || day<=stockFilters.movementTo);
-        });
-        showRows('movement',movementRows.map(item=>
-          '<tr><td>'+esc(statusesDate.format(new Date(item.created_at)))+'</td><th scope="row">'+esc(productName(item.product_id))+'</th><td>'+
-          esc(movementLabels[item.kind]??item.kind)+'</td><td>'+esc(item.quantity)+'</td><td>'+esc(item.reason||'—')+'</td><td>'+
-          esc(item.order_id||'—')+'</td></tr>'
-        ),movements.length,empty(6,movements.length?'Nenhum movimento corresponde à busca.':'Nenhum movimento registrado.'));
+      async function loadStock() {
+        const current=++request;
+        const balances=grid==='balances';
+        const panel=section.querySelector('[data-stock-panel="'+grid+'"]');
+        const status=panel.querySelector('[data-stock-count]');
+        const body=panel.querySelector('tbody');
+        const filters=new URLSearchParams({grid,page:pageNumber,...(balances?
+          {search:controls.balanceSearch.value,status:controls.balanceStatus.value}:
+          {search:controls.movementSearch.value,kind:controls.movementKind.value,
+           from:controls.movementFrom.value,to:controls.movementTo.value})});
+        status.textContent='Carregando…';
+        body.replaceChildren();
+        paging.replaceChildren();
+        try{
+          const {rows,total}=await api('admin/inventory?'+filters);
+          if(!section.isConnected || current!==request) return;
+          const pages=Math.max(1,Math.ceil(total/25));
+          if(pageNumber>pages){pageNumber=pages;saveStockURL();return loadStock();}
+          status.textContent=total ? total+(balances?' saldos':' movimentos') : 'Nenhum resultado encontrado.';
+          body.innerHTML=rows.map(item=>{
+            const name=esc(item.name??item.product_id);
+            if(!balances) return '<tr><td>'+esc(statusesDate.format(new Date(item.created_at)))+
+              '</td><th scope="row">'+name+'</th><td>'+esc(movementLabels[item.kind]??item.kind)+'</td><td>'+esc(item.quantity)+
+              '</td><td>'+esc(item.reason||'—')+'</td><td>'+esc(item.order_id||'—')+'</td></tr>';
+            const launch=item.deleted?'—':'<button type="button" data-stock-launch="'+esc(item.product_id)+
+              '" data-stock-available="'+esc(item.available)+'" aria-label="Lançar movimento para '+name+'">Lançar</button>';
+            return '<tr><th scope="row">'+name+'</th><td>'+esc(item.available)+'</td><td>'+esc(item.reserved)+
+              '</td><td>'+esc(item.quantity)+'</td><td>'+launch+'</td></tr>';
+          }).join('');
+          if(pages>1) paging.innerHTML='<button type="button" data-stock-step="-1" '+(pageNumber===1?'disabled':'')+
+            '>Anterior</button><span>Página '+pageNumber+' de '+pages+'</span><button type="button" data-stock-step="1" '+
+            (pageNumber===pages?'disabled':'')+'>Próxima</button>';
+        } catch(error){if(section.isConnected && current===request) status.textContent=error.message;}
       }
-      for(const filter of section.querySelectorAll('[data-stock-filter]')){
-        const key=filter.dataset.stockFilter;
-        filter.value=stockFilters[key];
-        filter.oninput=()=>{stockFilters[key]=filter.value;renderStock();};
+      function showStockGrid(){
+        for(const panel of section.querySelectorAll('[data-stock-panel]')) panel.hidden=panel.dataset.stockPanel!==grid;
+        for(const button of section.querySelectorAll('[data-stock-grid]')) button.setAttribute('aria-pressed',String(button.dataset.stockGrid===grid));
+        loadStock();
       }
+      for(const [name,key] of Object.entries(filterKeys)){
+        const field=controls[name];
+        field.value=params.get(key)||'';
+        field.oninput=()=>{
+          pageNumber=1;
+          saveStockURL();
+          clearTimeout(timer);
+          if(field.type==='search'){
+            request++;
+            paging.replaceChildren();
+            timer=setTimeout(loadStock,300);
+          } else loadStock();
+        };
+      }
+      form.elements.productId.onchange=()=>{selected.hidden=true;};
       section.onclick=event=>{
-        const launch=event.target.closest('[data-stock-launch]');
-        if(!launch) return;
-        form.elements.productId.value=launch.dataset.stockLaunch;
-        form.elements.quantity.focus({preventScroll:true});
-        form.scrollIntoView({block:'start'});
+        const button=event.target.closest('button');
+        if(!button) return;
+        if(button.dataset.stockGrid || button.dataset.stockStep){
+          clearTimeout(timer);
+          if(button.dataset.stockGrid){
+            if(grid===button.dataset.stockGrid) {loadStock();return;}
+            grid=button.dataset.stockGrid;
+            pageNumber=1;
+          } else pageNumber+=Number(button.dataset.stockStep);
+          saveStockURL();
+          showStockGrid();
+        }
+        if(button.dataset.stockLaunch){
+          form.elements.productId.value=button.dataset.stockLaunch;
+          selected.textContent='Disponível no momento: '+button.dataset.stockAvailable+' un.';
+          selected.hidden=false;
+          form.elements.quantity.focus({preventScroll:true});
+          form.scrollIntoView({block:'start'});
+        }
       };
-      renderStock();
-    } catch(error){section.textContent=error.message;}
+      showStockGrid();
   }
   const financeLabels={fee:'Taxa',expense:'Despesa',tax:'Imposto',refund:'Estorno'};
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
@@ -1445,69 +1519,239 @@ async function admin() {
         (entry.voided_at?'<p class="muted">Anulado</p>':'<button type="button" data-void-entry="'+esc(entry.id)+'">Anular lançamento</button>')+'</article>').join(''):'<p>Nenhuma saída registrada.</p>'}`;
     } catch(error){if(section.isConnected&&request===financeRequest) section.textContent=error.message;}
   }
+  const orderEmailEvents={'order-received':'Pedido recebido','payment-confirmed':'Pagamento confirmado'};
+  const orderEmailStatuses={pending:'Na fila',retry:'Em retentativa',accepted:'Aceito pelo provedor',failed:'Falha definitiva'};
+  function drawOrderEmailHistory(panel) {
+    const urlParams=new URLSearchParams(location.search);
+    const fields={order:'emailOrder',event:'emailEvent',status:'emailStatus',from:'emailFrom',to:'emailTo'};
+    let page=Math.min(2147483647,Math.max(1,parseInt(urlParams.get('emailPage'),10)||1));
+    let request=0;
+    let timer;
+    panel.innerHTML=`<div class="row">
+      <label>Código do pedido<input type="search" data-email-filter="order"></label>
+      <label>Evento<select data-email-filter="event"><option value="">Todos</option>${selectOptions(orderEmailEvents,'')}</select></label>
+      <label>Situação<select data-email-filter="status"><option value="">Todas</option>${selectOptions(orderEmailStatuses,'')}</select></label>
+      <label>De<input type="date" data-email-filter="from"></label>
+      <label>Até<input type="date" data-email-filter="to"></label></div>
+      <p role="status" data-email-count></p>
+      <div class="stock-table-scroll" role="region" aria-label="Histórico de envios" tabindex="0">
+      <table class="stock-table"><thead><tr><th scope="col">Data</th><th scope="col">Evento</th><th scope="col">Pedido</th><th scope="col">Situação</th><th scope="col">Tentativas</th><th scope="col">Ação</th></tr></thead><tbody></tbody></table></div>
+      <div class="actions" data-email-pages></div>`;
+    const controls=[...panel.querySelectorAll('[data-email-filter]')];
+    const body=panel.querySelector('tbody');
+    const paging=panel.querySelector('[data-email-pages]');
+    const status=panel.querySelector('[data-email-count]');
+    let rows=[];
+    function syncURL(){
+      const url=new URL(location.href);
+      for(const field of controls){
+        const key=fields[field.dataset.emailFilter];
+        if(field.value.trim()) url.searchParams.set(key,field.value.trim());
+        else url.searchParams.delete(key);
+      }
+      if(page>1) url.searchParams.set('emailPage',page);
+      else url.searchParams.delete('emailPage');
+      history.replaceState(history.state,'',url);
+    }
+    const date=value=>value?statusesDate.format(new Date(value)):'—';
+    async function load(){
+      const current=++request;
+      const query=new URLSearchParams({page});
+      for(const field of controls) query.set(field.dataset.emailFilter,field.value.trim());
+      status.textContent='Buscando envios…';
+      body.replaceChildren();
+      paging.replaceChildren();
+      try{
+        const result=await api('admin/order-email/history?'+query);
+        if(!panel.isConnected||current!==request) return;
+        ({rows,page}=result);
+        syncURL();
+        const pages=Math.ceil(result.total/25);
+        status.textContent=result.total?result.total+' registro(s)':'Nenhum envio encontrado.';
+        body.innerHTML=rows.map((row,index)=>'<tr><td>'+esc(date(row.created_at))+'</td><th scope="row">'+
+          esc(orderEmailEvents[row.event])+'</th><td>'+esc(row.order_id)+'</td><td>'+esc(orderEmailStatuses[row.status])+
+          '</td><td>'+esc(row.attempts)+'</td><td><button type="button" data-email-detail="'+index+'">Detalhes</button></td></tr>').join('');
+        if(pages>1) paging.innerHTML='<button type="button" data-email-step="-1" '+(page===1?'disabled':'')+
+          '>Anterior</button><span>Página '+page+' de '+pages+'</span><button type="button" data-email-step="1" '+
+          (page===pages?'disabled':'')+'>Próxima</button>';
+      } catch(error){if(panel.isConnected&&current===request) status.textContent=error.message;}
+    }
+    for(const field of controls){
+      field.value=urlParams.get(fields[field.dataset.emailFilter])||'';
+      field.oninput=()=>{
+        page=1;syncURL();clearTimeout(timer);
+        if(field.type==='search'){request++;paging.replaceChildren();timer=setTimeout(load,300);}
+        else load();
+      };
+    }
+    panel.onclick=event=>{
+      const button=event.target.closest('button');
+      if(!button) return;
+      if(button.dataset.emailStep){clearTimeout(timer);page+=Number(button.dataset.emailStep);load();}
+      if(button.hasAttribute('data-email-detail')){
+        const row=rows[Number(button.dataset.emailDetail)];
+        if(!row) return;
+        dialog(orderEmailEvents[row.event],'<dl><dt>Pedido</dt><dd>'+esc(row.order_id)+'</dd><dt>Situação</dt><dd>'+
+          esc(orderEmailStatuses[row.status])+'</dd><dt>Tentativas</dt><dd>'+esc(row.attempts)+'</dd><dt>Último erro</dt><dd>'+
+          esc(row.last_error||'—')+'</dd><dt>Próxima tentativa</dt><dd>'+esc(row.finished_at?'—':date(row.next_attempt_at))+
+          '</dd><dt>Referência do provedor</dt><dd>'+esc(row.provider_id||'—')+'</dd></dl>');
+      }
+    };
+    load();
+  }
   async function drawOrderEmail() {
-    const panel=content.querySelector('[data-order-email]');
+    const section=content.querySelector('[data-order-email]');
+    const historyView=new URLSearchParams(location.search).get('emailView')==='history';
+    section.innerHTML='<div class="actions" aria-label="Seções de e-mail"><button type="button" data-email-view="models" aria-pressed="'+
+      !historyView+'">Modelos</button><button type="button" data-email-view="history" aria-pressed="'+historyView+
+      '">Histórico de envios</button></div><section data-email-view-content></section>';
+    section.querySelectorAll('[data-email-view]').forEach(button=>button.onclick=()=>{
+      const url=new URL(location.href);
+      url.searchParams.set('emailView',button.dataset.emailView);
+      history.replaceState(history.state,'',url);
+      drawOrderEmail();
+    });
+    const panel=section.querySelector('[data-email-view-content]');
+    if(historyView){drawOrderEmailHistory(panel);return;}
     panel.innerHTML=`<form class="stack">
       <label>Evento<select name="event"><option value="order-received">Pedido recebido</option><option value="payment-confirmed">Pagamento confirmado</option></select></label>
       <label>Assunto<input name="subject" required maxlength="100"></label>
       <label>Mensagem em texto simples<textarea name="description" required maxlength="600" rows="3"></textarea></label>
-      <label>HTML completo<textarea name="source" required maxlength="50000" rows="16" spellcheck="false"></textarea></label>
+      <div class="email-editor-grid"><label>HTML completo<textarea name="source" required maxlength="50000" rows="16" spellcheck="false"></textarea></label>
+      <iframe sandbox="" title="Prévia do e-mail"></iframe></div>
       <p>Variáveis do HTML <code>{{order_id}}</code>, <code>{{total}}</code>, <code>{{account_url}}</code> e <code>{{subject}}</code>.</p>
       <p>Edite um rascunho e teste com os dados de um pedido fictício.</p>
       <div class="actions"><button name="preview" type="submit" value="preview">Atualizar prévia</button>
       <button type="submit" value="save">Salvar rascunho</button><button type="submit" value="publish">Publicar modelo</button>
       <button name="send" type="submit" value="test" disabled>Enviar teste para minha conta</button></div>
       <p data-email-config></p><p role="status" class="message"></p>
-      <iframe sandbox="" title="Prévia do e-mail" style="width:100%;min-height:330px;border:0"></iframe>
+      <p data-email-published class="muted"></p>
+      <div class="actions"><button type="submit" value="backup">Criar versão</button>
+        <label>Versões<select name="version"></select></label>
+        <button type="button" data-compare-version disabled>Comparar HTML</button>
+        <button type="button" data-restore-version disabled>Restaurar rascunho</button>
+      </div><div class="row" data-email-comparison hidden><label>Rascunho atual<textarea readonly rows="12" data-compare-current></textarea></label><label>Versão salva<textarea readonly rows="12" data-compare-saved></textarea></label></div>
     </form>`;
     const form=panel.querySelector('form');
     const fields=form.elements;
     const message=form.querySelector('[role="status"]');
+    let configured=false;
+    const compare=form.querySelector('[data-compare-version]');
+    const restore=form.querySelector('[data-restore-version]');
+    const comparison=form.querySelector('[data-email-comparison]');
     async function update(action,reset=false) {
-      fields.preview.disabled=true;
-      fields.send.disabled=true;
+      const buttons=[...form.querySelectorAll('button')];
+      buttons.forEach(button=>button.disabled=true);
       fields.event.disabled=true;
       message.textContent='';
-      let configured=false;
       try {
+        const version=fields.version.value;
         const payload={event:fields.event.value,...(!reset&&{subject:fields.subject.value,description:fields.description.value,source:fields.source.value})};
-        const model=await api('admin/order-email','POST',{...payload,action:['save','publish'].includes(action)?action:undefined});
+        const model=await api('admin/order-email','POST',{...payload,version,action:action==='preview'?undefined:action});
+        if(action==='compare'){
+          comparison.querySelector('[data-compare-current]').value=fields.source.value;
+          comparison.querySelector('[data-compare-saved]').value=model.version.draft.source||'';
+          comparison.hidden=false;
+          return;
+        }
+        if(action==='test'){
+          message.textContent='O provedor aceitou o envio. Confira sua caixa de entrada.';
+          return;
+        }
+        comparison.hidden=true;
         configured=model.configured;
         if(reset){
           fields.subject.value=model.subject;
           fields.description.value=model.description;
           fields.source.value=model.source;
         }
+        fields.version.replaceChildren(...model.versions.map(item=>new Option(statusesDate.format(new Date(item.date)),item.id)));
+        if(version && model.versions.some(item=>item.id===version)) fields.version.value=version;
         form.querySelector('iframe').srcdoc=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`+model.html;
         if(action==='save') message.textContent='Rascunho salvo.';
+        if(action==='backup') message.textContent='Versão criada.';
+        if(action==='restore') message.textContent='Versão restaurada no rascunho.';
         if(action==='publish') message.textContent='Modelo publicado para novos avisos.';
+        form.querySelector('[data-email-published]').textContent=action==='publish'?'Modelo personalizado publicado.':
+          model.customPublished?'Modelo personalizado ativo'+(model.publishedAt?' desde '+statusesDate.format(new Date(model.publishedAt)):'')+'.':'Modelo padrão ativo.';
         form.querySelector('[data-email-config]').textContent=configured?
           'O teste será enviado para '+model.recipient+'.':'O Resend e o remetente ainda precisam ser configurados.';
-        if(action==='test'){
-          await api('admin/order-email','POST',{...payload,action});
-          message.textContent='O provedor aceitou o envio. Confira sua caixa de entrada.';
-        }
-      } catch(error){ message.textContent=error.message; }
+      } catch(error){message.textContent=error.message;}
       finally {
-        fields.preview.disabled=false;
+        buttons.forEach(button=>button.disabled=false);
         fields.event.disabled=false;
         fields.send.disabled=!configured;
+        compare.disabled=restore.disabled=!fields.version.value;
       }
     }
+    compare.onclick=()=>update('compare',true);
+    restore.onclick=()=>{if(confirm('Substituir o rascunho pela versão selecionada?')) update('restore',true);};
     fields.event.onchange=()=>update('preview',true);
     form.onsubmit=event=>{event.preventDefault();event.stopPropagation();const action=event.submitter?.value;if(action!=='publish'||confirm('Usar este modelo nos próximos e-mails automáticos?')) update(action);};
     await update('preview',true);
   }
+  async function compareDeveloperVersions(endpoint,current,reference) {
+    const {content:previous}=await api(endpoint+'&'+new URLSearchParams({reference}));
+    const field=(label,value)=>'<label>'+label+'<textarea readonly rows="16" spellcheck="false">'+esc(value)+'</textarea></label>';
+    dialog('Comparar versões','<div class="row">'+field('Rascunho atual',current)+
+      field(reference==='published'?'Versão publicada':'Versão de backup',previous)+'</div>');
+  }
+  function drawDeveloperPages(directory,openPage) {
+    directory.innerHTML=`<div class="row">
+      <label>Buscar página<input type="search" data-page-search placeholder="Título ou endereço"></label>
+      <label>Situação<select data-page-filter><option value="">Todas</option><option value="published">Publicadas</option><option value="draft">Rascunhos</option></select></label>
+      </div><p data-page-count role="status"></p><div class="stock-table-scroll" role="region" aria-label="Páginas" tabindex="0">
+      <table class="stock-table"><thead><tr><th scope="col">Título</th><th scope="col">Endereço</th><th scope="col">Situação</th><th scope="col">Ação</th></tr></thead><tbody></tbody></table></div>
+      <div class="actions" data-page-pagination></div>`;
+    const search=directory.querySelector('[data-page-search]');
+    const filter=directory.querySelector('[data-page-filter]');
+    const count=directory.querySelector('[data-page-count]');
+    const body=directory.querySelector('tbody');
+    const paging=directory.querySelector('[data-page-pagination]');
+    let page=1,request=0,timer;
+    async function load(){
+      const current=++request;
+      count.textContent='Buscando páginas…';
+      body.replaceChildren();paging.replaceChildren();
+      try{
+        const result=await api('admin/developer/pages?'+new URLSearchParams({q:search.value,page,status:filter.value}));
+        if(!directory.isConnected||current!==request) return;
+        page=result.page;
+        count.textContent=result.total?result.total+' página(s)':'Nenhuma página encontrada.';
+        body.innerHTML=result.rows.map(item=>'<tr><th scope="row">'+esc(item.title)+'</th><td>/paginas/'+esc(item.slug)+
+          '</td><td>'+(item.published_at?'Publicada':'Rascunho')+'</td><td><button type="button" data-open-page="'+esc(item.slug)+
+          '">Editar</button></td></tr>').join('');
+        const pages=Math.ceil(result.total/20);
+        if(pages>1) paging.innerHTML='<button type="button" data-page-step="-1" '+(page===1?'disabled':'')+
+          '>Anterior</button><span>Página '+page+' de '+pages+'</span><button type="button" data-page-step="1" '+
+          (page===pages?'disabled':'')+'>Próxima</button>';
+      } catch(error){if(directory.isConnected&&current===request) count.textContent=error.message;}
+    }
+    search.oninput=()=>{page=1;request++;clearTimeout(timer);timer=setTimeout(load,300);};
+    filter.onchange=()=>{page=1;clearTimeout(timer);load();};
+    directory.onclick=event=>{
+      const button=event.target.closest('button');
+      if(button?.dataset.openPage) openPage(button.dataset.openPage);
+      if(button?.dataset.pageStep){page+=Number(button.dataset.pageStep);clearTimeout(timer);load();}
+    };
+    load();
+    return load;
+  }
   async function drawDeveloperFiles(container) {
-    container.innerHTML=`<summary>Arquivos do repositório</summary><div class="stack">
-      <label>Arquivo<select data-source-file><option value="">Escolha um arquivo</option></select></label>
+    container.innerHTML=`<div class="stack">
+      <label>Buscar arquivo<input type="search" data-source-search placeholder="Nome ou caminho"></label>
+      <div class="developer-tree" data-source-tree aria-label="Pastas e arquivos"></div>
+      <p data-source-path class="muted"></p>
       <section data-source-editor hidden><label>Código-fonte<textarea rows="18" spellcheck="false"></textarea></label>
       <div class="actions"><button data-source-action="save">Salvar rascunho</button>
       <button data-source-action="backup">Criar versão de backup</button><button data-source-action="download">Baixar arquivo</button></div>
       <label>Versões de backup<select data-source-version></select></label>
-      <button data-source-action="restore">Restaurar no rascunho</button></section>
+      <div class="actions"><button data-source-action="restore">Restaurar no rascunho</button>
+      <button data-source-action="compare">Comparar backup</button><button data-source-action="published">Comparar versão publicada</button></div></section>
       <p role="status"></p></div>`;
-    const select=container.querySelector('[data-source-file]');
+    const search=container.querySelector('[data-source-search]');
+    const tree=container.querySelector('[data-source-tree]');
+    const breadcrumb=container.querySelector('[data-source-path]');
     const editor=container.querySelector('[data-source-editor]');
     const field=editor.querySelector('textarea');
     const versions=editor.querySelector('[data-source-version]');
@@ -1519,28 +1763,52 @@ async function admin() {
     function render(data) {
       original=field.value=data.content;
       versions.replaceChildren(...data.versions.map(item=>new Option(new Date(item.date).toLocaleString('pt-BR'),item.id)));
-      editor.querySelector('[data-source-action="restore"]').disabled=!versions.value;
+      for(const action of ['restore','compare']) editor.querySelector('[data-source-action="'+action+'"]').disabled=!versions.value;
       editor.hidden=false;
     }
-    try{
-      const {files}=await api('admin/developer/files');
-      for(const path of files) select.add(new Option(path,path));
-    } catch(error){status.textContent=error.message;return;}
-    select.onchange=async()=>{
-      if(opened && original!==field.value && !confirm('Trocar de arquivo e descartar as alterações desta tela?')){
-        select.value=opened;
-        return;
+    let paths;
+    try{({files:paths}=await api('admin/developer/files'));}
+    catch(error){status.textContent=error.message;return;}
+    function renderTree(){
+      const root={folders:new Map(),files:[]};
+      const query=norm(search.value.trim());
+      for(const path of paths.filter(path=>norm(path).includes(query))){
+        const segments=path.split('/');
+        const name=segments.pop();
+        let folder=root;
+        for(const part of segments){
+          if(!folder.folders.has(part)) folder.folders.set(part,{folders:new Map(),files:[]});
+          folder=folder.folders.get(part);
+        }
+        folder.files.push({name,path});
       }
-      editor.hidden=true;
-      if(!select.value){opened='';return;}
-      select.disabled=true;
+      const render=folder=>[...folder.folders].map(([name,child])=>'<details '+(query?'open':'')+'><summary>'+
+        esc(name)+'</summary><div>'+render(child)+'</div></details>').join('')+folder.files.map(({name,path})=>
+        '<button type="button" data-open-source="'+esc(path)+'"'+(opened===path?' aria-current="true"':'')+'>'+esc(name)+'</button>').join('');
+      tree.innerHTML=render(root)||'<p>Nenhum arquivo encontrado.</p>';
+    }
+    renderTree();
+    search.oninput=renderTree;
+    let opening=0;
+    tree.onclick=async event=>{
+      const path=event.target.closest('[data-open-source]')?.dataset.openSource;
+      if(!path||path===opened) return;
+      if(opened && original!==field.value && !confirm('Trocar de arquivo e descartar as alterações desta tela?')) return;
+      if(field.disabled) return;
+      const current=++opening;
+      status.textContent='Carregando arquivo…';
       try{
-        const data=await api(endpoint(select.value));
-        opened=select.value;
+        const data=await api(endpoint(path));
+        if(!container.isConnected||current!==opening) return;
+        opened=path;
+        breadcrumb.textContent=path.split('/').join(' / ');
         render(data);
+        for(const button of tree.querySelectorAll('[data-open-source]')){
+          if(button.dataset.openSource===path) button.setAttribute('aria-current','true');
+          else button.removeAttribute('aria-current');
+        }
         status.textContent='';
-      } catch(error){status.textContent=error.message;}
-      finally{ select.disabled=false; }
+      } catch(error){if(current===opening) status.textContent=error.message;}
     };
     editor.onclick=async event=>{
       const action=event.target.closest('button')?.dataset.sourceAction;
@@ -1554,24 +1822,46 @@ async function admin() {
         setTimeout(()=>URL.revokeObjectURL(url),1000);
         return;
       }
+      if(action==='compare'||action==='published'){
+        try{await compareDeveloperVersions(endpoint(opened),field.value,action==='published'?'published':versions.value);}
+        catch(error){status.textContent=error.message;}
+        return;
+      }
       if(action==='restore' && (!versions.value||!confirm('Substituir o rascunho pela versão selecionada?'))) return;
       const payload={action,content:field.value,version:versions.value};
-      select.disabled=field.disabled=true;
+      search.disabled=field.disabled=true;
       buttons.forEach(button=>button.disabled=true);
       try{
         render(await api(endpoint(opened),'PUT',payload));
         status.textContent={save:'Rascunho salvo.',backup:'Versão de backup criada.',restore:'Versão restaurada no rascunho.'}[action];
       } catch(error){status.textContent=error.message;}
       finally{
-        select.disabled=field.disabled=false;
+        search.disabled=field.disabled=false;
         buttons.forEach(button=>button.disabled=false);
-        editor.querySelector('[data-source-action="restore"]').disabled=!versions.value;
+        for(const action of ['restore','compare']) editor.querySelector('[data-source-action="'+action+'"]').disabled=!versions.value;
       }
     };
   }
   function drawDeveloper() {
     const panel=content.querySelector('[data-developer]');
-    panel.innerHTML=`<details data-developer-files></details>
+    const filesView=new URLSearchParams(location.search).get('developerView')==='files';
+    const navigation='<div class="actions" aria-label="Seções do desenvolvedor"><button type="button" data-dev-view="pages" aria-pressed="'+
+      !filesView+'">Páginas do site</button><button type="button" data-dev-view="files" aria-pressed="'+filesView+'">Arquivos</button></div>';
+    function bindNavigation(){
+      panel.querySelectorAll('[data-dev-view]').forEach(button=>button.onclick=()=>{
+        const url=new URL(location.href);
+        url.searchParams.set('developerView',button.dataset.devView);
+        history.replaceState(history.state,'',url);
+        drawDeveloper();
+      });
+    }
+    if(filesView){
+      panel.innerHTML=navigation+'<section data-developer-files></section>';
+      bindNavigation();
+      drawDeveloperFiles(panel.querySelector('[data-developer-files]'));
+      return;
+    }
+    panel.innerHTML=navigation+`<section data-developer-pages></section>
       <form class="stack"><label>Endereço da página
         <input name="slug" required maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="ex.: politica-de-entrega"></label>
         <button type="submit">Abrir ou criar rascunho</button>
@@ -1587,7 +1877,8 @@ async function admin() {
           <button data-page-action="unpublish">Retirar do ar</button>
           <a data-page-link hidden target="_blank" rel="noopener noreferrer">Abrir página publicada</a>
         </div>
-        <label>Versões de backup<select data-page-version></select></label><button data-page-action="restore">Restaurar no rascunho</button>
+        <label>Versões de backup<select data-page-version></select></label><div class="actions"><button data-page-action="restore">Restaurar no rascunho</button>
+        <button data-page-action="compare">Comparar backup</button><button data-page-action="published">Comparar versão publicada</button></div>
         <iframe sandbox="" title="Prévia da página HTML" style="width:100%;min-height:400px;border:0"></iframe>
       </section><p class="message" role="status"></p>`;
     drawDeveloperFiles(panel.querySelector('[data-developer-files]'));
@@ -1614,17 +1905,17 @@ async function admin() {
       if(busy || !page) return;
       editor.querySelector('[data-page-action="publish"]').disabled=!page.updatedAt||field.value!==page.html;
       editor.querySelector('[data-page-action="unpublish"]').disabled=!page.publishedAt;
-      editor.querySelector('[data-page-action="restore"]').disabled=!versions.value;
+      for(const action of ['restore','compare']) editor.querySelector('[data-page-action="'+action+'"]').disabled=!versions.value;
+      editor.querySelector('[data-page-action="published"]').disabled=!page.publishedAt;
       link.hidden=!page.publishedAt;
       link.href=page.path;
       editor.querySelector('[data-page-state]').textContent=page.path+(page.publishedAt?' · Publicada':' · Rascunho');
     }
     field.oninput=()=>controls(false);
-    form.onsubmit=async event=>{
-      event.preventDefault();
-      event.stopPropagation();
+    async function openPage(next){
       if(page && field.value!==(page.html||sample) && !confirm('Trocar de página e descartar as alterações desta tela?')) return;
-      slug=form.elements.slug.value;
+      slug=next;
+      form.elements.slug.value=next;
       editor.hidden=true;
       page=null;
       controls(true);
@@ -1638,10 +1929,17 @@ async function admin() {
       } catch(error){ message.textContent=error.message; }
       finally { controls(false); }
     };
+    form.onsubmit=event=>{event.preventDefault();event.stopPropagation();openPage(form.elements.slug.value);};
+    const refreshPages=drawDeveloperPages(panel.querySelector('[data-developer-pages]'),openPage);
     editor.onclick=async event=>{
       const action=event.target.closest('button')?.dataset.pageAction;
       if(!action||!page) return;
       if(action==='preview'){preview();return;}
+      if(action==='compare'||action==='published'){
+        try{await compareDeveloperVersions(endpoint(slug),field.value,action==='published'?'published':versions.value);}
+        catch(error){message.textContent=error.message;}
+        return;
+      }
       if(action==='publish' && !confirm('Publicar o rascunho em '+page.path+'?')) return;
       if(action==='restore' && (!versions.value||!confirm('Substituir o rascunho pela versão selecionada?'))) return;
       if(action==='unpublish' && !confirm('Retirar '+page.path+' do ar? O rascunho será mantido.')) return;
@@ -1650,6 +1948,7 @@ async function admin() {
       try{
         page=await api(endpoint(slug),'PUT',{action,html:field.value,version:versions.value});
         renderPageVersions();
+        refreshPages();
         if(action==='restore'){field.value=page.html;preview();}
         message.textContent={save:'Rascunho salvo.',backup:'Versão de backup criada.',restore:'Versão restaurada no rascunho.',publish:'Página publicada.',unpublish:'Página retirada do ar.'}[action];
       } catch(error){ message.textContent=error.message; }
@@ -1719,7 +2018,8 @@ async function admin() {
     listState[tab].q=field.value;
     listState[tab].page=1;
     clearTimeout(searchTimer);
-    if(tab==='orders'){
+    if(tab==='orders'||tab==='products'){
+      if(tab==='products') saveProductURL();
       listRequest++;
       searchTimer=setTimeout(renderList,240);
     } else renderList();
@@ -1734,6 +2034,7 @@ async function admin() {
     if(field.dataset.listField && field.dataset.listField!=='q'){
       listState[tab][field.dataset.listField]=field.value;
       listState[tab].page=1;
+      if(tab==='products') saveProductURL();
       clearTimeout(searchTimer);
       renderList();
     }
@@ -1767,9 +2068,23 @@ async function admin() {
     if(!button) return;
     if(button.hasAttribute('data-close-dialog')){button.closest('dialog').close();return;}
     if(button.hasAttribute('data-new-product')){dialog('Adicionar produto',productForm());return;}
+    if(button.dataset.quickProduct){
+      const product=productRows.find(item=>item.id===button.dataset.quickProduct);
+      if(!product) return;
+      dialog('Edição rápida · '+product.name,`<form class="stack" data-quick-form="${esc(product.id)}">
+        <label>Preço normal (R$)<input name="price" type="number" min="0" step=".01" value="${product.price===null?'':product.price/100}"></label>
+        <label>Preço promocional (R$)<input name="promo" type="number" min="0" step=".01" value="${product.promo===null?'':product.promo/100}"></label>
+        <label class="check"><input name="active" type="checkbox" ${product.active?'checked':''}> Exibir no catálogo</label>
+        <button type="submit" class="primary">Salvar alterações</button></form>`);
+      return;
+    }
     if(button.dataset.editProduct){
-      const p=data.products.find(item=>item.id===button.dataset.editProduct);
-      if(p&&!p.deleted) dialog('Editar '+p.name,productForm(p));
+      button.disabled=true;
+      try{
+        const product=await api('admin/products?'+new URLSearchParams({id:button.dataset.editProduct}));
+        if(button.isConnected) dialog('Ficha · '+product.name,productForm(product));
+      } catch(error){if(button.isConnected) announce(error.message);}
+      finally{button.disabled=false;}
       return;
     }
     if(button.dataset.restrictUser){
@@ -1793,7 +2108,8 @@ async function admin() {
         button.disabled=true;
         try {
           const excel=await loadCatalogExcel();
-          await excel.download(data.products.filter(product=>!product.deleted));
+          const {products}=await api('admin/catalog-file');
+          await excel.download(products);
         } finally { button.disabled=false; }
         return;
       }
@@ -1811,6 +2127,7 @@ async function admin() {
       }
       if(button.dataset.listPage){
         listState[tab].page+=Number(button.dataset.listPage);
+        if(tab==='products') saveProductURL();
         await renderList();
         return;
       }
@@ -1844,7 +2161,9 @@ async function admin() {
     const amount=name=>fields[name].value===''?null:Math.round(Number(fields[name].value)*100);
     const lines=name=>fields[name].value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     try{
-      if(form.id==='finance-entry'){
+      if(form.hasAttribute('data-quick-form')){
+        await update('product-quick',{id:form.dataset.quickForm,price:amount('price'),promo:amount('promo'),active:fields.active.checked});
+      } else if(form.id==='finance-entry'){
         await update('finance/entry',{id:form.dataset.id,category:fields.category.value,day:fields.day.value,amount:amount('amount'),description:fields.description.value,source:fields.source.value});
       } else if(form.id==='stock-movement'){
         const kind=fields.kind.value;

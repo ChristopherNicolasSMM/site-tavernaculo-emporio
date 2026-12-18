@@ -61,6 +61,15 @@ test('instala o banco, restaura um Pix e mantém uma única baixa e um único re
     ]);
     assert.deepEqual((await source.query(claim)).rows[0].jobs,[]);
 
+    const emailHistory=async filters=>(await source.query(
+      "SELECT public.tavernaculo_order_email_history('list',$1::jsonb) AS result",[filters])).rows[0].result;
+    const accepted=await emailHistory({status:'accepted',order:id.slice(0,12),page:50});
+    assert.equal(accepted.total,1);
+    assert.equal(accepted.page,1);
+    assert.equal(accepted.rows[0].attempts,2);
+    assert.equal(accepted.rows[0].provider_id,'email-teste');
+    assert.equal(Object.hasOwn(accepted.rows[0],'recipient'),false);
+
     const exportSql="SELECT public.tavernaculo_relational_backup('export','{}') AS tables";
     const {rows:[backup]}=await source.query(exportSql);
     await target.exec(restoreSQL({format:'tavernaculo-backup',version:3,...backup}));
@@ -81,6 +90,50 @@ test('instala o banco, restaura um Pix e mantém uma única baixa e um único re
     await target.query("SELECT public.tavernaculo_admin_payments('sale',$1::jsonb)",[{id,actor:'qa'}]);
     const {rows:[audit]}=await target.query('SELECT count(*)::int AS count FROM tavernaculo_next.payment_admin_actions');
     assert.equal(audit.count,3);
+    await target.exec(`INSERT INTO tavernaculo.stock_movements
+      (id,product_id,kind,quantity,reason,created_at)
+      SELECT gen_random_uuid(),'sussuarana','entry',1,
+        CASE WHEN n=0 THEN 'Lote histórico' ELSE 'Reposição' END,
+        '2026-01-01 02:30:00+00'::timestamptz+n*interval '1 hour'
+      FROM generate_series(0,60) n`);
+    const inventory=async (grid,filters={})=>(await target.query(
+      'SELECT public.tavernaculo_inventory_grid($1,$2::jsonb) AS result',[grid,filters])).rows[0].result;
+    const first=await inventory('movements',{kind:'entry'});
+    const third=await inventory('movements',{kind:'entry',page:3});
+    assert.equal(first.total,61);
+    assert.equal(first.rows.length,25);
+    assert.equal(third.rows.length,11);
+    assert.equal(third.rows.at(-1).reason,'Lote histórico');
+    const matches=await inventory('movements',{search:'sussuarana historico',from:'2025-12-31',to:'2025-12-31'});
+    assert.equal(matches.total,1);
+    assert.equal(matches.rows[0].reason,'Lote histórico');
+    const balance=await inventory('balances',{status:'available',search:'sussuarana'});
+    assert.equal(balance.rows[0].available,70);
+    const products=async(action,payload)=>(await target.query(
+      'SELECT public.tavernaculo_admin_products($1,$2::jsonb) AS result',[action,payload])).rows[0].result;
+    const listing=await products('list',{q:'sussuarana',page:100,category:'Cervejas'});
+    assert.equal(listing.total,1);
+    assert.equal(listing.page,1);
+    assert.equal(listing.products[0].hasOrders,true);
+    assert.equal(await products('detail',{id:'nao-existe'}),null);
+    assert.deepEqual(await products('quick',{id:'sussuarana',price:2400,promo:2100,active:false}),{ok:true});
+    const updated=await products('detail',{id:'sussuarana'});
+    assert.equal(updated.price,2400);
+    assert.equal(updated.active,false);
+    const previous=await target.query('SELECT sold_unit_price_cents FROM tavernaculo_next.order_items WHERE order_id=$1',[id]);
+    assert.equal(previous.rows[0].sold_unit_price_cents,1800);
+    await target.exec(`INSERT INTO tavernaculo.settings VALUES
+      ('custom_page_draft:entrega','{"html":"<title>Política de entrega</title>"}'),
+      ('custom_page_public:entrega','{"html":"<title>Entrega</title>","updatedAt":"2026-12-18T12:00:00Z"}'),
+      ('custom_page_draft:retirada','{"html":"<title>Horários de retirada</title>"}')`);
+    const pages=async payload=>(await target.query(
+      "SELECT public.tavernaculo_developer_pages('list',$1::jsonb) AS result",[payload])).rows[0].result;
+    const published=await pages({q:'política',status:'published',page:50});
+    assert.equal(published.total,1);
+    assert.equal(published.page,1);
+    assert.equal(published.rows[0].slug,'entrega');
+    assert.equal(Object.hasOwn(published.rows[0],'html'),false);
+    assert.equal((await pages({status:'draft'})).rows[0].slug,'retirada');
   } finally {
     await source.close();
     await target.close();

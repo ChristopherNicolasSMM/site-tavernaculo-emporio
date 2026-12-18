@@ -82,3 +82,9 @@ select cron.schedule(
 Em **Administração → E-mails**, escolha um evento, edite **HTML completo**, atualize a prévia com dados fictícios e salve o rascunho. Use `{{order_id}}`, `{{total}}`, `{{account_url}}` e `{{subject}}` para incluir dados do pedido. O campo de mensagem em texto simples é usado na versão alternativa do e-mail.
 
 Aplique a migração `19-order-email-template.sql` antes de liberar a publicação dos modelos. **Publicar modelo** ativa o rascunho salvo para os próximos eventos. A fila captura o modelo publicado quando a mensagem entra na fila e mantém a cópia nas retentativas. Os modelos sem personalização usam o HTML padrão do repositório.
+
+## Modelos e histórico de envios
+
+Na aba **Modelos**, salve o HTML e a versão alternativa em texto. Use **Criar versão** para guardar uma cópia, **Comparar HTML** para ver o rascunho atual ao lado da cópia e **Restaurar rascunho** para recuperar um modelo. São mantidas dez versões por evento. Clique em **Publicar modelo** depois de conferir a restauração.
+
+A aba **Histórico de envios** permite cruzar evento, situação, código do pedido e período em páginas de 25 resultados. **Detalhes** mostra o número de tentativas, o último erro, a próxima tentativa e a referência do Resend. A aceitação pelo provedor é registrada quando o Resend retorna o identificador do envio. A confirmação de chegada permanece no provedor ou na caixa de destino.

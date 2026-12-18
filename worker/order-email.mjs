@@ -26,26 +26,43 @@ function orderEmailPayload({subject,text,html}) {
 
 async function adminOrderEmail(request,env,user,method) {
   requireValue(method==='GET'||method==='POST','Método inválido.',405);
-  const input=method==='POST'?await request.json():Object.fromEntries(new URL(request.url).searchParams);
+  const input=method==='POST'?await readBody(request,310000):Object.fromEntries(new URL(request.url).searchParams);
   requireValue(['order-received','payment-confirmed'].includes(input.event),'Escolha um modelo válido.');
   const url=new URL('/minha-conta',env.TAVERN_STORE_ORIGIN||request.url).href;
   const key='order_email_draft:'+input.event;
-  const saved=await readSetting(env.DB,key);
+  const publishedKey='order_email_published:'+input.event;
+  const historyKey='order_email_versions:'+input.event;
+  const [saved,published,history]=await Promise.all([key,publishedKey,historyKey].map(id=>readSetting(env.DB,id)));
+  let versions=history||[];
+  const version=versions.find(item=>item.id===input.version);
+  if(input.action==='compare'){
+    requireValue(version,'Versão indisponível.',404);
+    return json({version});
+  }
+  if(input.action==='restore'){
+    requireValue(method==='POST','Método inválido.',405);
+    requireValue(version,'Versão indisponível.',404);
+    await writeSetting(env.DB,key,{...version.draft,updatedAt:new Date().toISOString()});
+  }
+  const baseline=input.action==='restore'?version.draft:saved;
   const draft={
-    subject:clean(input.subject??saved?.subject,100),
-    description:clean(input.description??saved?.description,600),
-    source:input.source??saved?.source
+    subject:clean(input.subject??baseline?.subject,100),
+    description:clean(input.description??baseline?.description,600),
+    source:input.source??baseline?.source
   };
   requireValue(draft.source===undefined || (typeof draft.source==='string' && draft.source.trim() && draft.source.length<=50000),
     'Informe um HTML com até 50 mil caracteres.');
-  if(['save','publish'].includes(input.action)){
+  if(['save','publish','backup'].includes(input.action)){
     requireValue(method==='POST','Método inválido.',405);
     if(input.action==='publish'){
       requireValue(saved && saved.subject===draft.subject && saved.description===draft.description && saved.source===draft.source,
         'Salve o rascunho antes de publicar.',409);
-      await writeSetting(env.DB,'order_email_published:'+input.event,saved);
+      await writeSetting(env.DB,publishedKey,{...saved,updatedAt:new Date().toISOString()});
+    } else if(input.action==='backup'){
+      versions=[{id:crypto.randomUUID(),date:new Date().toISOString(),draft},...versions].slice(0,10);
+      await writeSetting(env.DB,historyKey,versions);
     } else {
-      await writeSetting(env.DB,key,draft);
+      await writeSetting(env.DB,key,{...draft,updatedAt:new Date().toISOString()});
     }
   }
   const template=orderEmailTemplate({
@@ -66,7 +83,8 @@ async function adminOrderEmail(request,env,user,method) {
     requireValue(response.ok,'O provedor recusou o envio de teste (HTTP '+response.status+').',502);
     return json({sent:true});
   }
-  return json({...template,configured,recipient:user.email});
+  return json({...template,configured,recipient:user.email,publishedAt:published?.updatedAt||null,
+    customPublished:Boolean(published),versions:versions.map(({id,date})=>({id,date}))});
 }
 
 async function drainOrderEmail(request,env) {

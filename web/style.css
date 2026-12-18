@@ -326,3 +326,12 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .stock-table th[scope="row"]{min-width:8rem}
 .stock-table td{overflow-wrap:anywhere}
 .stock-table tbody tr:hover{background:var(--bg)}
+
+.email-editor-grid{display:grid;gap:1rem}
+.email-editor-grid iframe{width:100%;min-height:330px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
+@media(min-width:1000px){.email-editor-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end}}
+
+.developer-tree{max-height:22rem;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:.6rem}
+.developer-tree details>div{padding-inline-start:1rem}
+.developer-tree button{display:block;margin:.25rem 0;text-align:left;overflow-wrap:anywhere}
+.developer-tree button[aria-current]{border-color:var(--gold);color:var(--gold)}
