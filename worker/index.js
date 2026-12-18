@@ -129,6 +129,45 @@ async function writeSetting(db, id, value) {
   await db.prepare('INSERT INTO settings VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data')
     .bind(id, JSON.stringify(value)).run();
 }
+const editablePageSlug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const editablePagePolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+
+async function manageEditablePage(request,db,user,method) {
+  requireValue(method==='GET'||method==='PUT','Método inválido.',405);
+  const url=new URL(request.url);
+  const slug=url.searchParams.get('slug')||'';
+  requireValue(slug.length<=60 && editablePageSlug.test(slug),'Use um endereço com letras minúsculas, números e hífens.');
+  const draftKey='custom_page_draft:'+slug;
+  const publicKey='custom_page_public:'+slug;
+  if(method==='PUT'){
+    const {action,html}=await request.json();
+    requireValue(['save','publish','unpublish'].includes(action),'Ação inválida.');
+    if(action==='save'){
+      requireValue(typeof html==='string' && html.trim() && html.length<=50000,'Informe um HTML com até 50 mil caracteres.');
+      await writeSetting(db,draftKey,{html,updatedAt:new Date().toISOString(),actor:user.id});
+    } else if(action==='publish'){
+      const draft=await readSetting(db,draftKey);
+      requireValue(draft?.html===html && Boolean(draft?.html),'Salve ou recarregue o rascunho antes de publicar.',409);
+      await writeSetting(db,publicKey,{html:draft.html,updatedAt:new Date().toISOString(),actor:user.id});
+    } else {
+      await writeSetting(db,publicKey,null);
+    }
+  }
+  const [draft,published]=await Promise.all([readSetting(db,draftKey),readSetting(db,publicKey)]);
+  return json({html:draft?.html||'',updatedAt:draft?.updatedAt||null,publishedAt:published?.updatedAt||null,path:'/paginas/'+slug});
+}
+
+async function showEditablePage(request,env,path) {
+  const slug=path.slice('/paginas/'.length);
+  const pageHeaders={...headers,'Content-Security-Policy':editablePagePolicy+"; sandbox; frame-ancestors 'none'",
+    'Referrer-Policy':'no-referrer','Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8'};
+  if(!['GET','HEAD'].includes(request.method)) return new Response(null,{status:405,headers:{...pageHeaders,Allow:'GET, HEAD'}});
+  const db=env.TAVERN_DATABASE==='postgres'?postgresDatabase(env):env.DB;
+  const page=slug.length<=60 && editablePageSlug.test(slug) && await readSetting(db,'custom_page_public:'+slug);
+  const missing='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Página indisponível</title><h1>Página indisponível</h1><p><a href="/">Voltar ao Tavernáculo</a></p></html>';
+  return new Response(request.method==='HEAD'?null:page?.html||missing,{status:page?.html?200:404,headers:pageHeaders});
+}
+
 const sessionCookie='__Host-tavernaculo-session';
 const passwordLoginReady=env=>Boolean(env.SUPABASE_URL && env.SUPABASE_PUBLISHABLE_KEY);
 function readCookie(request,name) {
@@ -346,11 +385,11 @@ async function accountAPI(request, env, path, method) {
   if (!user && path === '/api/account' && method === 'GET') return json({user:null,emailLogin:passwordLoginReady(env)});
   requireValue(user,'Entre na sua conta para continuar.',401);
   if (path === '/api/account' && method === 'GET') {
-    if (new URL(request.url).searchParams.get('summary')==='1') return json({user:{profile:user.profile}});
+    if (new URL(request.url).searchParams.get('summary')==='1') return json({user:{id:user.id,profile:user.profile}});
     const {results} = await db.prepare('SELECT id,data,status,created_at FROM orders WHERE account_id=? ORDER BY created_at DESC LIMIT 100').bind(user.id).all();
     const firstAdmin = !await db.prepare("SELECT id FROM accounts WHERE role='admin' LIMIT 1").first();
     const linked=user.login==='chatgpt' && passwordLoginReady(env) && Boolean(await db.prepare('SELECT provider_id FROM email_identities WHERE account_id=?').bind(user.id).first());
-    return json({emailLogin:passwordLoginReady(env),linked,user:{email:user.email,role:user.role,profile:user.profile,login:user.login},orders:results.map(orderView),statuses,firstAdmin:firstAdmin && Boolean(env.TAVERN_ADMIN_KEY)});
+    return json({emailLogin:passwordLoginReady(env),onlinePayment:infinitePayEnabled(env),contact:(await config(db)).contact,linked,user:{id:user.id,email:user.email,role:user.role,profile:user.profile,login:user.login},orders:results.map(orderView),statuses,firstAdmin:firstAdmin && Boolean(env.TAVERN_ADMIN_KEY)});
   }
   requireValue(method === 'PUT','Método indisponível.',405);
   const value = await readBody(request);
@@ -567,6 +606,34 @@ async function admin(request, env, path, method) {
   const logistics = {...logisticsDefaults,...await readSetting(db,'logistics_access')};
   const permissions = isAdmin ? Object.fromEntries(scopes.map(scope=>[scope,'edit'])) : logistics;
   const allowedTransitions = isAdmin ? transitions : {paid:['preparing'],preparing:['ready'],ready:['completed']};
+  if(path==='/api/admin/developer/page'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    return manageEditablePage(request,db,user,method);
+  }
+  if(path==='/api/admin/order-email'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    return adminOrderEmail(request,env,user,method);
+  }
+  if(path==='/api/admin/payments'){
+    requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
+    requireValue(env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1',
+      'O painel de pagamentos requer o banco relacional.',503);
+    if(method==='GET'){
+      const params=new URL(request.url).searchParams;
+      const filter=params.get('filter')||'all';
+      const page=Number(params.get('page')||1);
+      requireValue(['all','review','paid','pending','expired','unlinked','test'].includes(filter) &&
+        Number.isSafeInteger(page) && page>=1 && page<=100000,'Filtro de pagamentos inválido.');
+      return json(await paymentRecord(env,'list',{actor:user.id,filter,page,search:clean(params.get('search'),150)},'tavernaculo_admin_payments'));
+    }
+    requireValue(method==='PUT','Método indisponível.',405);
+    const {id,action,note}=await readBody(request);
+    requireValue(typeof id==='string' && orderIdentifier.test(id) &&
+      ['test','sale','reviewed','reopened'].includes(action),'Ação de pagamentos inválida.');
+    const reason=clean(note,500);
+    requireValue(action!=='reviewed'||reason,'Descreva a conferência no provedor.');
+    return json(await paymentRecord(env,action,{actor:user.id,id,note:reason},'tavernaculo_admin_payments'));
+  }
   if(path==='/api/admin/finance' || path==='/api/admin/finance/entry' || path==='/api/admin/finance/void'){
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     requireValue(env.TAVERN_DATABASE==='postgres','O financeiro requer o banco PostgreSQL.',503);
@@ -633,7 +700,13 @@ async function admin(request, env, path, method) {
   if (path === '/api/admin/backup' || path === '/api/admin/catalog-file') {
     requireValue(isAdmin,'Esta ação é exclusiva de administradores.',403);
     if(method==='GET') {
-      if(path==='/api/admin/backup') return databaseBackup(db,env.TAVERN_DATABASE==='postgres');
+      if(path==='/api/admin/backup'){
+        if(env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1'){
+          const tables=await paymentRecord(env,'export',{},'tavernaculo_relational_backup');
+          return downloadJSON('backup',{version:3,tables,baseCatalog:catalog});
+        }
+        return databaseBackup(db,env.TAVERN_DATABASE==='postgres');
+      }
       return downloadJSON('catalog',{products:await products(db)});
     }
     if(method==='PUT' && path==='/api/admin/catalog-file') return importCatalog(request,db);
@@ -665,7 +738,7 @@ async function admin(request, env, path, method) {
   if (path === '/api/admin' && method === 'GET') {
     const allSettings = await config(db);
     const settings = Object.fromEntries(scopes.filter(scope=>permissions[scope]!=='none').map(scope=>[scope,allSettings[scope]]));
-    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,inventory:env.TAVERN_DATABASE==='postgres'};
+    const data = {role:user.role,settings,permissions,statuses,transitions:allowedTransitions,payments:env.TAVERN_DATABASE==='postgres' && env.TAVERN_RELATIONAL_READS==='1',inventory:env.TAVERN_DATABASE==='postgres'};
     if (isAdmin) {
       const [items,users,coupons,ordered] = await Promise.all([
         products(db,true),
@@ -790,6 +863,107 @@ async function admin(request, env, path, method) {
   }
   return json({error:'Página não encontrada.'},404);
 }
+const infinitePayEnabled = env => env.TAVERN_DATABASE==='postgres' &&
+  env.TAVERN_RELATIONAL_READS==='1' && env.TAVERN_INFINITEPAY_ENABLED==='1' &&
+  Boolean(env.TAVERN_INFINITEPAY_HANDLE && env.TAVERN_INFINITEPAY_API_KEY && env.TAVERN_STORE_ORIGIN && env.TAVERN_INFINITEPAY_WEBHOOK_URL);
+const orderIdentifier = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+async function paymentRecord(env,action,payload,rpc='tavernaculo_infinitepay') {
+  const key=env.TAVERN_SUPABASE_SERVER_KEY;
+  const auth=key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{};
+  const response=await fetch(new URL('/rest/v1/rpc/'+rpc,env.SUPABASE_URL),{
+    method:'POST',
+    headers:{...auth,apikey:key,'Content-Type':'application/json'},
+    body:JSON.stringify({action,payload}),
+    signal:AbortSignal.timeout(12000)
+  });
+  if(!response.ok) throw new Error('Falha ao registrar pagamento no PostgreSQL.');
+  return response.json();
+}
+
+const paymentProvider = env => infinitePay({
+  handle:env.TAVERN_INFINITEPAY_HANDLE,
+  apiKey:env.TAVERN_INFINITEPAY_API_KEY,
+  origin:env.TAVERN_STORE_ORIGIN,
+  webhookUrl:env.TAVERN_INFINITEPAY_WEBHOOK_URL
+});
+
+async function reportCheckoutError(env,payload) {
+  const key=env.TAVERN_SUPABASE_SERVER_KEY;
+  const auth=key.startsWith('eyJ')?{Authorization:'Bearer '+key}:{};
+  try{
+    const response=await fetch(new URL('/rest/v1/rpc/tavernaculo_checkout_log',env.SUPABASE_URL),{
+      method:'POST',headers:{...auth,apikey:key,'Content-Type':'application/json'},
+      body:JSON.stringify({payload}),signal:AbortSignal.timeout(3000)
+    });
+    if(response.ok) return await response.json();
+  }catch{}
+  console.error('Checkout diagnostics unavailable',payload);
+  return null;
+}
+
+async function infinitePayStatus(request,env){
+  requireValue(env.TAVERN_DATABASE==='postgres'&&env.TAVERN_RELATIONAL_READS==='1','Consulta indisponível.',503);
+  const id=new URL(request.url).searchParams.get('id');
+  requireValue(id&&orderIdentifier.test(id),'Pedido inválido.');
+  const customer=await account(request,env,false);
+  requireValue(customer,'Entre na sua conta para consultar o pedido.',401);
+  const payment=await paymentRecord(env,'status',{id,owner:customer.id},'tavernaculo_infinitepay_status');
+  requireValue(payment,'Pedido não encontrado.',404);
+  const contact=(await config(env.DB)).contact;
+  return json({...payment,owner:customer.id,contact,canRetry:Boolean(payment.canRetry&&infinitePayEnabled(env))});
+}
+
+async function startInfinitePay(request,env) {
+  requireValue(infinitePayEnabled(env),'Pagamento online indisponível.',503);
+  const {id}=await readBody(request);
+  requireValue(typeof id==='string' && orderIdentifier.test(id),'Pedido inválido.');
+  const customer=await account(request,env,false);
+  requireValue(customer,'Entre na sua conta para pagar seu pedido.',401);
+  let stage='claim';
+  try{
+    const claim=await paymentRecord(env,'claim',{id,owner:customer.id});
+    if(claim.state==='ready') return json({url:claim.url});
+    if(claim.state==='busy') return json({error:'O link está sendo preparado. Aguarde alguns segundos e tente novamente.'},409);
+    if(claim.state==='expired') return json({error:'Link expirado. Consulte as opções para o mesmo pedido.'},409);
+    requireValue(claim.state==='claimed','Pedido indisponível para pagamento online.',409);
+    stage='bind';
+    await paymentRecord(env,'bind',{id,handle:env.TAVERN_INFINITEPAY_HANDLE.trim().replace(/^[$*]+/,'')},'tavernaculo_infinitepay_notice');
+    stage='create_link';
+    const url=await paymentProvider(env).createLink({
+      orderId:id,totalCents:claim.total,expiresAt:Date.parse(claim.expiresAt)
+    });
+    stage='save_link';
+    const saved=await paymentRecord(env,'link',{id,url});
+    if(!saved.url) throw new Error('Link não persistido.');
+    return json({url:saved.url});
+  }catch(error){
+    if(error.status) throw error;
+    const code=error.diagnosticCode || (error.name==='TimeoutError'?'timeout':'request_failed');
+    const reference=await reportCheckoutError(env,{orderId:id,stage,code,providerStatus:error.providerStatus});
+    return json({error:'O pedido segue aguardando pagamento. Tente novamente pelo histórico.'+
+      (reference?' Referência: '+reference+'.':'')},502);
+  }
+}
+
+async function infinitePayWebhook(request,env) {
+  requireValue(infinitePayEnabled(env),'Pagamento online indisponível.',503);
+  const data=await readBody(request,50000);
+  const id=typeof data?.order_nsu==='string'?data.order_nsu:'';
+  const transaction=clean(data?.transaction_nsu,150);
+  const slug=clean(data?.invoice_slug,150);
+  requireValue(orderIdentifier.test(id) && transaction && slug,'Notificação inválida.');
+  const payment=await paymentRecord(env,'lookup',{id});
+  requireValue(payment.state==='known','Cobrança não reconhecida.',404);
+  const result=await paymentProvider(env).checkPayment({
+    orderId:id,totalCents:payment.total,slug,transactionId:transaction
+  });
+  if(!result.paid) return json({ok:false},409);
+  const saved=await paymentRecord(env,'confirm',{id,transaction,slug,...result});
+  requireValue(saved.state==='applied'||saved.state==='review','Pagamento exige conciliação.',409);
+  return json({ok:true});
+}
+
 async function api(request, env, path) {
   const db=env.DB;
   const method=request.method;
@@ -797,6 +971,8 @@ async function api(request, env, path) {
     requireValue(request.headers.get('Origin')===new URL(request.url).origin, 'Origem inválida.',403);
     requireValue(request.headers.get('Content-Type')?.startsWith('application/json'),'Envie dados em JSON.',415);
   }
+  if(path==='/api/payments/infinitepay/status' && method==='GET') return infinitePayStatus(request,env);
+  if(path==='/api/payments/infinitepay' && method==='POST') return startInfinitePay(request,env);
   if(path.startsWith('/api/email-auth/')) return emailAuthAPI(request,env,path,method);
   if(path.startsWith('/api/admin')) return admin(request,env,path,method);
   if(path.startsWith('/api/account')) return accountAPI(request,env,path,method);
@@ -826,12 +1002,13 @@ async function api(request, env, path) {
     const id=clean(value.id,36);
     requireValue(/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(id),'Identificador inválido.');
     const customer=await account(request,env,true);
-    const owner=customer?.id??null;
+    requireValue(customer,'Entre na sua conta para registrar o pedido.',401);
+    const owner=customer.id;
     const saved=await db.prepare('SELECT data,account_id FROM orders WHERE id=?').bind(id).first();
     if(saved){
       requireValue(saved.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
       const data=JSON.parse(saved.data);
-      return json({id,contact:settings.contact,total:data.total,discount:data.discount});
+      return json({id,contact:settings.contact,total:data.total,discount:data.discount,onlinePayment:infinitePayEnabled(env)});
     }
     const name=clean(value.name,120);
     const phone=clean(value.phone,30).replace(/\D/g,'');
@@ -864,7 +1041,7 @@ async function api(request, env, path) {
     requireValue(persisted,'Um produto da sacola está fora de estoque. Remova-o para continuar.',409);
     requireValue(persisted.account_id===owner,'Referência de pedido em uso. Atualize a sacola.',409);
     const confirmed=JSON.parse(persisted.data);
-    return json({id,contact:settings.contact,total:confirmed.total,discount:confirmed.discount},201);
+    return json({id,contact:settings.contact,total:confirmed.total,discount:confirmed.discount,onlinePayment:infinitePayEnabled(env)},201);
   }
   return json({error:'Página não encontrada.'},404);
 }
@@ -920,6 +1097,8 @@ export default {
           return json({ok:false},503);
         }
       }
+      if(path==='/internal/order-email') return await drainOrderEmail(request,env);
+      if(path==='/api/infinitepay/webhook' && request.method==='POST') return await infinitePayWebhook(request,env);
       if(path==='/idade' && request.method==='POST') return await setAgeDecision(request,url);
       const adult=ageDecision(request)==='adult';
       if(path.startsWith('/api/')) {
@@ -937,6 +1116,7 @@ export default {
       if(asset) return new Response(web[asset[0]],{headers:{...headers,'Content-Type':asset[1]+'; charset=utf-8'}});
       if(path.startsWith('/media/')) return new Response(null,{status:404,headers:ageResponseHeaders});
       if(!adult) return agePage(request,url);
+      if(path.startsWith('/paginas/')) return await showEditablePage(request,env,path);
       if(path==='/idade') return new Response(null,{status:303,headers:{...ageResponseHeaders,Location:ageDestination(url.searchParams.get('voltar'),url)}});
       return new Response(web['index.html'],{headers:{...ageResponseHeaders,'Content-Type':'text/html; charset=utf-8'}});
     } catch(error) {

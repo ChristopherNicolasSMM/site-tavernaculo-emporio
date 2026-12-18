@@ -65,7 +65,7 @@ function productBadges(p) {
   return labels.length ? '<div class="product-badges">'+labels.join('')+'</div>' : '';
 }
 function card(p) {
-  return '<article class="card"><a href="'+productURL(p)+'" aria-label="Ver '+esc(p.name)+'">'+visual(p)+'</a><div class="card-body"><p class="eyebrow">'+esc(p.brand)+'</p>'+productBadges(p)+'<h3><a href="'+productURL(p)+'">'+esc(p.name)+'</a></h3><p class="muted">'+esc(p.style||p.category)+'</p><p class="description">'+esc(p.description)+'</p><div class="card-price">'+price(p)+'</div><div class="card-actions"><a class="button" href="'+productURL(p)+'">Ver detalhes</a>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar</button>':'')+'</div></div></article>';
+  return '<article class="card"><a href="'+productURL(p)+'" aria-label="Ver '+esc(p.name)+'">'+visual(p)+'</a><div class="card-body"><p class="eyebrow">'+esc(p.brand)+'</p>'+productBadges(p)+'<h3><a href="'+productURL(p)+'">'+esc(p.name)+'</a></h3><p class="muted">'+esc(p.style||p.category)+'</p><p class="description">'+esc(p.description.split('\n\n')[0])+'</p><div class="card-price">'+price(p)+'</div><div class="card-actions"><a class="button" href="'+productURL(p)+'">Ver detalhes</a>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar</button>':'')+'</div></div></article>';
 }
 function cards(items) {
   return items.length?items.map(card).join(''):'<p class="muted">Nenhum produto encontrado.</p>';
@@ -349,13 +349,76 @@ function beerColorBadge(ebc) {
     <div><strong>Cor no copo</strong><span>${low[1]}</span><small>${ebc.toLocaleString('pt-BR')} EBC · estimativa</small></div>
   </div>`;
 }
+const sensoryAxes = ['Malte', 'Amargor', 'Dulçor', 'Frutado', 'Floral', 'Corpo'];
+
+// Estimates inferred from the published descriptions. Null means unrated.
+const sensoryProfiles = {
+  'bem-te-bebi': [3, 3, null, null, 1, 2],
+  sussuarana: [2, 1, null, null, 1, 2],
+  'anao-da-montanha': [4, null, null, null, null, null],
+  druida: [3, 1, 2, null, null, 2],
+  elixir: [null, 0.5, null, 5, 2, 2],
+  'festa-da-colheita': [4, null, null, null, null, null],
+  'garra-de-basilisco': [null, 4, null, null, null, null],
+  juramento: [2, 3, null, null, null, null],
+  maracutaya: [null, null, null, 4, null, 2.5],
+  nefertari: [null, null, null, 3, null, 2],
+  orvalho: [null, null, null, 3, null, 2],
+  'pacto-das-sombras': [4, null, null, null, null, null],
+  'selo-dos-tres-reinos': [null, null, null, 3, null, null],
+  tempestade: [null, null, null, 3, null, 2.5]
+};
+
+function sensoryRadar(product) {
+  if (product.category !== 'Cervejas') return '';
+  const scores = Object.hasOwn(sensoryProfiles, product.id)
+    ? sensoryProfiles[product.id]
+    : sensoryAxes.map(() => null);
+
+  const point = (index, value) => {
+    const angle = index * Math.PI / 3 - Math.PI / 2;
+    const radius = 32 * value / 5;
+    return [50 + Math.cos(angle) * radius, 50 + Math.sin(angle) * radius];
+  };
+  const position = (index, value) => point(index, value).map(n => n.toFixed(3) + '%');
+  const polygon = values => values.map((value, index) => position(index, value).join(' ')).join(',');
+  const grid = [5, 4, 3, 2, 1].map(level => {
+    const outer = polygon(sensoryAxes.map(() => level));
+    const inner = polygon(sensoryAxes.map(() => level - 0.04));
+    const border = outer + ',' + outer.split(',')[0] + ',' + inner.split(',').reverse().join(',') + ',' + inner.split(',').at(-1);
+    return '<span class="radar-grid" style="clip-path:polygon(evenodd,' + border + ')"></span>';
+  }).join('');
+  const axes = sensoryAxes.map((axis, index) => {
+    const [left, top] = position(index, 7);
+    return '<span class="radar-axis-label" style="left:' + left + ';top:' + top + '">' + axis + '</span>';
+  }).join('');
+  const markers = scores.map((score, index) => {
+    if (score === null) return '';
+    const [left, top] = position(index, score);
+    return '<span class="radar-marker" style="left:' + left + ';top:' + top + '"></span>';
+  }).join('');
+  const area = scores.every(score => score !== null)
+    ? '<span class="radar-area" style="clip-path:polygon(' + polygon(scores) + ')"></span>'
+    : '';
+  const labels = sensoryAxes.map((axis, index) => {
+    const score = scores[index];
+    return '<li><span>' + axis + '</span><strong>' +
+      (score === null ? 'Sem nota' : String(score).replace('.', ',') + '/5') + '</strong></li>';
+  }).join('');
+
+  return '<section class="sensory-profile"><h3>Perfil sensorial</h3>' +
+    '<p class="muted">Intensidade de 0 a 5. Estimativa baseada na descrição da cerveja.</p>' +
+    '<div class="sensory-layout"><div class="sensory-radar" aria-hidden="true">' +
+    grid + area + markers + axes + '</div><ul class="sensory-scores">' + labels + '</ul></div></section>';
+}
+
 function product(id) {
   const p=store.products.find(p=>p.id===id);
   if(!p) return page('<h1>Produto indisponível</h1>');
   const bg=store.backgrounds[p.brand];
   main.classList.add('product-page');
   if(bg) main.style.setProperty('--back','url('+JSON.stringify(bg)+')');
-  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+esc(p.description)+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div>'+beerColorBadge(beerEbc(p))+'<p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.category==='Gastronomia'?'<p><a class="button" href="/mapa?q='+encodeURIComponent(p.name)+'">O que beber com este petisco?</a></p>':'')+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
+  page('<div class="product"><div><div id="gallery">'+visual(p)+'</div>'+(p.photos.length>1?'<div class="specs"><button id="prev" aria-label="Foto anterior">‹</button><span id="photo-count" aria-live="polite">1 de '+p.photos.length+'</span><button id="next" aria-label="Próxima foto">›</button></div>':'')+'</div><div><p class="kicker"><a href="'+brandURL(p.brand)+'">'+esc(p.brand)+'</a></p>'+productBadges(p)+'<h1>'+esc(p.name)+'</h1><p class="muted">'+esc(p.style)+'</p><p>'+p.description.split('\n\n').map(esc).join('</p><p>')+'</p><div class="specs">'+(p.specs||[]).map(s=>'<span>'+esc(s.label)+' '+esc(s.val)+'</span>').join('')+'</div>'+beerColorBadge(beerEbc(p))+'<p class="totals">'+price(p)+'</p>'+(canBuy(p)?'<button class="primary" data-add="'+esc(p.id)+'">Adicionar à sacola</button>':p.inStock===false?'':'<p class="muted">Disponibilidade para pedidos em breve.</p>')+(p.category==='Gastronomia'?'<p><a class="button" href="/mapa?q='+encodeURIComponent(p.name)+'">O que beber com este petisco?</a></p>':'')+sensoryRadar(p)+(p.sensory?.length?'<h3>Notas sensoriais</h3><p class="muted">'+p.sensory.map(esc).join(' · ')+'</p>':'')+(p.pairings.length?'<h3 style="margin-top:1.5rem">Harmonizações</h3><div class="specs">'+p.pairings.map(s=>'<span>'+esc(s)+'</span>').join('')+'</div>':'')+'</div></div>');
   let index=0;
   function slide(step){
     index=(index+step+p.photos.length)%p.photos.length;
@@ -558,16 +621,84 @@ function map() {
   drawGuide();
   recommendations();
 }
+const draftKey = user => 'tavernaculo-checkout:' + user.id;
+const draftId = user => localStorage.getItem(draftKey(user));
+
+function reconcileCart(user,orders) {
+  if (!user) return null;
+  const order=orders.find(item=>item.id===draftId(user));
+  if (!order || order.status==='pending') return order;
+  if (['paid','preparing','ready','completed'].includes(order.status)) {
+    const latest=JSON.parse(localStorage.getItem('tavernaculo-cart')||'{}');
+    for (const item of order.items) {
+      const remainder=(latest[item.id]||0)-item.quantity;
+      if(remainder>0) latest[item.id]=remainder;
+      else delete latest[item.id];
+    }
+    cart=latest;
+    syncCart();
+  }
+  localStorage.removeItem(draftKey(user));
+  return null;
+}
+
+function payButton(id,label='Pagar online') {
+  return '<div><button class="primary" data-pay-order="'+esc(id)+'">'+esc(label)+'</button><p role="status"></p></div>';
+}
+
+function bindPaymentButtons() {
+  main.querySelectorAll('[data-pay-order]').forEach(button=>{
+    button.onclick=async ()=>{
+      const status=button.nextElementSibling;
+      // Open from the click so the browser keeps the payment next to this tab.
+      const checkoutTab=window.open('about:blank','_blank');
+      if(checkoutTab) checkoutTab.opener=null;
+      button.disabled=true;
+      status.textContent='Preparando pagamento…';
+      try {
+        const result=await api('payments/infinitepay','POST',{id:button.dataset.payOrder});
+        const link=document.createElement('a');
+        link.href=result.url;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        link.textContent='Abrir link de pagamento';
+        status.replaceChildren('Link pronto. ',link);
+        if(checkoutTab && !checkoutTab.closed) checkoutTab.location.replace(result.url);
+      } catch(error) {
+        if(checkoutTab && !checkoutTab.closed) checkoutTab.close();
+        status.textContent=error.message;
+        if(error.message.startsWith('Link expirado')){
+          const link=document.createElement('a');
+          link.href='/pagamento?order_nsu='+encodeURIComponent(button.dataset.payOrder);
+          link.textContent='Ver opções do pedido';
+          status.append(' ',link);
+        }
+      } finally {
+        button.disabled=false;
+      }
+    };
+  });
+}
+
+function pendingCheckout(order,onlinePayment,contact) {
+  const payment=contact?'<p><a class="button" target="_blank" rel="noopener" href="https://wa.me/'+esc(contact)+'?text='+encodeURIComponent('Olá! Quero combinar o pagamento do pedido '+order.id)+'">Combinar pagamento no WhatsApp</a></p>':'';
+  page('<h1>Aguardando pagamento</h1><section class="panel"><p>Pedido <strong>'+esc(order.id)+'</strong></p>'+
+    '<ul>'+(order.items||[]).map(item=>'<li>'+item.quantity+' × '+esc(item.name)+'</li>').join('')+'</ul>'+
+    '<p class="totals">'+money(order.total)+'</p>'+(onlinePayment?payButton(order.id):'')+payment+
+    '<a class="button" href="/minha-conta">Acompanhar em Minha conta</a></section>');
+  bindPaymentButtons();
+}
+
 function bag(user, retainedCoupon = ""){
   const rows=Object.entries(cart).map(([id,q])=>[store.products.find(p=>p.id===id),q,id]);
   if(!rows.length) return page('<h1>Sacola</h1><p>Sua sacola está vazia.</p><a class="button primary" href="/#catalogo">Explorar catálogo</a>');
   const available=rows.every(([p])=>canBuy(p));
   let subtotal=rows.reduce((sum,[p,q])=>sum+(canBuy(p)?priceOf(p)*q:0),0);
   let delivery={fee:0};
-  let orderId=crypto.randomUUID();
+  let orderId=user?draftId(user)||crypto.randomUUID():null;
   let discount=null;
   const requestedItems=()=>Object.entries(cart).map(([id,quantity])=>({id,quantity}));
-  page('<h1>Sacola</h1><div class="row"><section class="panel"><h2>Seu pedido</h2>'+rows.map(([p,q,id])=>'<div class="cart-row"><div><strong>'+esc(p?.name||'Produto indisponível')+'</strong><br><span class="muted">'+(canBuy(p)?money(priceOf(p))+' por unidade':p?.inStock===false?'Fora de estoque. Remova para continuar.':'Remova para continuar')+'</span></div><div class="actions">'+(canBuy(p)?'<input aria-label="Quantidade de '+esc(p.name)+'" data-qty="'+esc(id)+'" type="number" value="'+q+'" min="1" max="30">':'')+'<button data-remove="'+esc(id)+'" aria-label="Remover '+esc(p?.name||'item')+'">Remover</button></div></div>').join('')+'<div class="coupon-box"><label for="coupon-code">Cupom de desconto</label><div class="coupon-controls"><input id="coupon-code" placeholder="Digite o código" maxlength="30" value="'+esc(retainedCoupon)+'"><button type="button" id="apply-coupon">Aplicar</button></div><p id="coupon-status" role="status"></p></div><p class="totals" id="subtotal"></p><p id="discount"></p></section><section class="panel"><h2>Finalizar pedido</h2>'+(user?'':'<p class="muted">Já tem cadastro? <a href="/minha-conta">Entre para salvar este pedido no seu histórico.</a></p>')+'<form id="checkout" class="stack"><label>Seu nome<input name="name" required minlength="2" autocomplete="name"></label><label>Telefone com DDD<input name="phone" type="tel" required autocomplete="tel"></label><label>Recebimento<select name="method"><option value="pickup">Retirar no Tavernáculo</option>'+(store.delivery?'<option value="delivery">Entrega local</option>':'')+'</select></label><div id="delivery" hidden><div class="stack"><label>CEP<input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000"></label><button type="button" id="quote">Simular frete</button><label>Rua, número, bairro e complemento<input name="address" autocomplete="street-address"></label></div></div><p id="freight" class="muted"></p><p class="totals" id="total"></p><label class="check"><input name="adult" type="checkbox" required> Confirmo que tenho 18 anos ou mais.</label><p class="muted">O pagamento é combinado fora do site. O Tavernáculo confirma o recebimento pelo painel.</p><button class="primary" '+(available?'':'disabled')+'>Registrar pedido</button><p class="message" role="status"></p></form></section></div>');
+  page('<h1>Sacola</h1><div class="row"><section class="panel"><h2>Seu pedido</h2>'+rows.map(([p,q,id])=>'<div class="cart-row"><div><strong>'+esc(p?.name||'Produto indisponível')+'</strong><br><span class="muted">'+(canBuy(p)?money(priceOf(p))+' por unidade':p?.inStock===false?'Fora de estoque. Remova para continuar.':'Remova para continuar')+'</span></div><div class="actions">'+(canBuy(p)?'<input aria-label="Quantidade de '+esc(p.name)+'" data-qty="'+esc(id)+'" type="number" value="'+q+'" min="1" max="30">':'')+'<button data-remove="'+esc(id)+'" aria-label="Remover '+esc(p?.name||'item')+'">Remover</button></div></div>').join('')+'<div class="coupon-box"><label for="coupon-code">Cupom de desconto</label><div class="coupon-controls"><input id="coupon-code" placeholder="Digite o código" maxlength="30" value="'+esc(retainedCoupon)+'"><button type="button" id="apply-coupon">Aplicar</button></div><p id="coupon-status" role="status"></p></div><p class="totals" id="subtotal"></p><p id="discount"></p></section><section class="panel"><h2>Finalizar pedido</h2>'+(user?'':'<p class="muted">Entre na sua conta para finalizar e acompanhar seu pedido.</p><a class="button" href="/minha-conta">Entrar ou criar conta</a>')+'<form id="checkout" class="stack"><label>Seu nome<input name="name" required minlength="2" autocomplete="name"></label><label>Telefone com DDD<input name="phone" type="tel" required autocomplete="tel"></label><label>Recebimento<select name="method"><option value="pickup">Retirar no Tavernáculo</option>'+(store.delivery?'<option value="delivery">Entrega local</option>':'')+'</select></label><div id="delivery" hidden><div class="stack"><label>CEP<input name="cep" inputmode="numeric" autocomplete="postal-code" placeholder="00000-000"></label><button type="button" id="quote">Simular frete</button><label>Rua, número, bairro e complemento<input name="address" autocomplete="street-address"></label></div></div><p id="freight" class="muted"></p><p class="totals" id="total"></p><label class="check"><input name="adult" type="checkbox" required> Confirmo que tenho 18 anos ou mais.</label><p class="muted">O pagamento é combinado fora do site. O Tavernáculo confirma o recebimento pelo painel.</p><button class="primary" '+(available&&user?'':'disabled')+'>Registrar pedido</button><p class="message" role="status"></p></form></section></div>');
   const form=main.querySelector('form');
   const fields=form.elements;
   const message=form.querySelector('.message');
@@ -579,7 +710,7 @@ function bag(user, retainedCoupon = ""){
     discount=null;
     couponStatus.textContent='';
     applyCoupon.textContent='Aplicar';
-    orderId=crypto.randomUUID();
+    if (user && !draftId(user)) orderId=crypto.randomUUID();
     totals();
   }
   couponInput.oninput=clearCoupon;
@@ -599,7 +730,7 @@ function bag(user, retainedCoupon = ""){
       subtotal=applied.subtotal;
       couponStatus.textContent='Cupom '+discount.code+' aplicado.';
       applyCoupon.textContent='Remover';
-      orderId=crypto.randomUUID();
+      if (user && !draftId(user)) orderId=crypto.randomUUID();
       totals();
     } catch(error){couponStatus.textContent=error.message;}
     finally{applyCoupon.disabled=false;}
@@ -627,7 +758,7 @@ function bag(user, retainedCoupon = ""){
     const isDelivery=fields.method.value==='delivery';
     main.querySelector('#delivery').hidden=!isDelivery;
     fields.address.required=isDelivery; fields.cep.required=isDelivery;
-    delivery=isDelivery?null:{fee:0}; orderId=crypto.randomUUID(); totals();
+    delivery=isDelivery?null:{fee:0}; if(user && !draftId(user)) orderId=crypto.randomUUID(); totals();
   };
   fields.cep.oninput=()=>{delivery=null; totals();};
   main.querySelector('#quote').onclick=async()=>{
@@ -641,15 +772,16 @@ function bag(user, retainedCoupon = ""){
   };
   form.onsubmit=async event=>{
     event.preventDefault();
+    if(!user){message.textContent='Entre na sua conta para continuar.';return;}
     if(!delivery){message.textContent='Simule o frete antes de finalizar.';return;}
     if(couponInput.value.trim() && !discount){message.textContent='Aplique ou limpe o código do cupom para continuar.';return;}
     const submit=form.querySelector('[type=submit], button.primary');
     submit.disabled=true; message.textContent='Registrando…';
     try {
+      orderId=draftId(user)||orderId;
+      localStorage.setItem(draftKey(user),orderId);
       const saved=await api('order','POST',{id:orderId,name:fields.name.value,phone:fields.phone.value,method:fields.method.value,cep:fields.cep.value,address:fields.address.value,adult:fields.adult.checked,items:requestedItems(),coupon:discount?.code,couponAmount:discount?.amount});
-      cart={};syncCart();
-      const payment=saved.contact?'<a class="button primary" target="_blank" rel="noopener" href="https://wa.me/'+esc(saved.contact)+'?text='+encodeURIComponent('Olá! Quero combinar o pagamento do pedido '+saved.id)+ '">Combinar pagamento no WhatsApp</a>':'<p>Guarde o código do pedido para combinar o pagamento com o Tavernáculo.</p>';
-      page('<h1>Pedido registrado</h1><div class="panel"><p>Pedido <strong>'+esc(saved.id)+'</strong></p><p class="totals">Total '+money(saved.total)+'</p><p>Aguardando pagamento.</p>'+payment+(user?' <a class="button" href="/minha-conta">Acompanhar em Minha conta</a>':'')+'</div>');
+      pendingCheckout(saved,saved.onlinePayment,saved.contact);
     } catch(error){
       if(error.status===409 && discount) clearCoupon();
       message.textContent=error.message;submit.disabled=false;
@@ -664,9 +796,9 @@ const accessNames = {none:'Sem acesso',view:'Somente visualizar',edit:'Visualiza
 function signIn(returnTo) {
   return '<a class="button primary" target="_top" href="/signin-with-chatgpt?return_to='+encodeURIComponent(returnTo)+'">Entrar com ChatGPT</a>';
 }
-function accountOrders(orders,statuses) {
+function accountOrders(orders,statuses,onlinePayment) {
   if (!orders.length) return '<p class="muted">Os pedidos feitos com sua conta aparecerão aqui.</p><a class="button" href="/#catalogo">Explorar catálogo</a>';
-  return orders.map(order=>'<details class="panel order-history"><summary><span>'+esc(statuses[order.status])+'</span> · '+esc(statusesDate.format(new Date(order.createdAt)))+' · '+money(order.total)+'</summary><p>Código <strong>'+esc(order.id)+'</strong></p><p>'+esc(order.freight.name)+(order.address?' · '+esc(order.address):'')+'</p><ul>'+order.items.map(item=>'<li>'+item.quantity+' × '+esc(item.name)+' · '+money(item.price*item.quantity)+'</li>').join('')+'</ul><p>Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p></details>').join('');
+  return orders.map(order=>'<details class="panel order-history"><summary><span>'+esc(statuses[order.status])+'</span> · '+esc(statusesDate.format(new Date(order.createdAt)))+' · '+money(order.total)+'</summary><p>Código <strong>'+esc(order.id)+'</strong></p><p>'+esc(order.freight.name)+(order.address?' · '+esc(order.address):'')+'</p><ul>'+order.items.map(item=>'<li>'+item.quantity+' × '+esc(item.name)+' · '+money(item.price*item.quantity)+'</li>').join('')+'</ul><p>Frete '+money(order.freight.fee)+(order.discount?' · Cupom '+esc(order.discount.code)+' −'+money(order.discount.amount):'')+'</p>'+(order.status==='pending'&&onlinePayment?payButton(order.id):'')+'</details>').join('');
 }
 const authForms = {
   login:['Entrar com e-mail','Entrar','current-password'],
@@ -780,6 +912,7 @@ async function myAccount() {
   const user=data.user;
   if (!user && data.emailLogin){emailEntry();if(linkFeedback) announce(linkFeedback);return;}
   if (!user) return page('<h1>Minha conta</h1><section class="panel account-entry"><h2>Entre ou crie seu cadastro</h2><p>Use sua conta ChatGPT para acessar o Tavernáculo, salvar seus dados e acompanhar seus pedidos. Seu cadastro é criado no primeiro acesso.</p>'+signIn('/minha-conta')+'</section>');
+  reconcileCart(user,data.orders);
   const profile=user.profile;
   const staff=user.role!=='cliente';
   page(`
@@ -787,7 +920,7 @@ async function myAccount() {
     ${linkFeedback?'<p class="message" role="status">'+esc(linkFeedback)+'</p>':''}
     <div class="account-actions actions">${staff?'<a class="button primary" href="/admin">Administração</a>':''}<button type="button" id="account-logout">Sair da conta</button></div>
     <div class="row account-layout">
-      <section class="panel"><h2>Meus pedidos</h2>${accountOrders(data.orders,data.statuses)}</section>
+      <section class="panel"><h2>Meus pedidos</h2>${accountOrders(data.orders,data.statuses,data.onlinePayment)}</section>
       <section class="panel"><h2>Dados cadastrais</h2><p class="muted">${esc(user.email)} · ${roleNames[user.role]}</p>
         <form id="profile" class="stack">
           <label>Nome<input name="name" autocomplete="name" value="${esc(profile.name)}" required minlength="2" maxlength="120"></label>
@@ -819,6 +952,7 @@ async function myAccount() {
     } catch(error){status.textContent=error.message;}
     finally{button.disabled=false;}
   }
+  bindPaymentButtons();
   main.querySelector('#profile').onsubmit=event=>{
     event.preventDefault();
     submit(event.currentTarget,'profile');
@@ -840,7 +974,7 @@ async function admin() {
   }
   page('<h1>Administração</h1><p class="muted">Grupo '+roleNames[data.role]+' · <a href="/minha-conta">Minha conta</a></p><div id="admin-content"></div>');
   const content=main.querySelector('#admin-content');
-  let tab='orders';
+  let tab=new URL(location.href).searchParams.get('secao')||'orders';
   const statusLabel = status => data.statuses[status];
   const actionNames={paid:'Confirmar pagamento',preparing:'Marcar em preparo',ready:'Marcar como pronto',completed:'Concluir pedido',cancelled:'Cancelar pedido'};
   function orders(items){
@@ -1121,6 +1255,76 @@ async function admin() {
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
   let financeMonth=today().slice(0,7);
   let financeRequest=0;
+  const paymentFilters={all:'Todos',review:'Pendências',paid:'Confirmados',pending:'Aguardando pagamento',
+    expired:'Link expirado',unlinked:'Sem cobrança online',test:'Pedidos de teste'};
+  const paymentActions={test:'Marcar como teste',sale:'Remover marca de teste',reviewed:'Registrar conferência',reopened:'Reabrir conferência'};
+  let paymentQuery={filter:'all',search:'',page:1};
+
+  function paymentCard(item){
+    const status=item.payment_status==='review'
+      ? (item.reviewed?'Conferido pelo administrador':'Requer conferência')
+      : paymentFilters[item.payment_status];
+    const date=value=>value?esc(statusesDate.format(new Date(value))):'—';
+    const providerMethod={pix:'Pix',credit_card:'Cartão'};
+    return `<article class="panel stack">
+      <h3>${esc(status)}${item.is_test?' · Teste':''}</h3>
+      <p>Pedido <strong>${esc(item.id)}</strong> · ${esc(statusLabel(item.order_status))}</p>
+      <p>Valor do pedido ${money(item.total_cents)} · Pago ${item.paid_cents===null?'—':money(item.paid_cents)} · ${esc(providerMethod[item.capture_method]||'Sem meio informado')}</p>
+      <p>Criado ${date(item.created_at)} · Recebido ${date(item.received_at)} · Link válido até ${date(item.expires_at)}</p>
+      <p>Transação ${esc(item.transaction_id||'—')} · Fatura ${esc(item.invoice_slug||'—')}</p>
+      ${item.notices.length?'<ul>'+item.notices.map(n=>'<li>'+esc(n.event==='refunded'?'Aviso de estorno':'Aviso de cancelamento')+' · '+date(n.at)+'</li>').join('')+'</ul>':''}
+      ${item.history.length?'<details><summary>Histórico da conferência</summary><ul>'+item.history.map(event=>'<li>'+esc(paymentActions[event.action])+' · '+date(event.created_at)+(event.note?' · '+esc(event.note):'')+'</li>').join('')+'</ul></details>':''}
+      <form class="stack" data-payment-order="${esc(item.id)}">
+        <label>Observação da conferência<input name="note" maxlength="500"></label>
+        <div class="actions">
+          <button name="action" value="${item.is_test?'sale':'test'}">${item.is_test?paymentActions.sale:paymentActions.test}</button>
+          ${item.payment_status==='review'?'<button name="action" value="'+(item.reviewed?'reopened':'reviewed')+'">'+(item.reviewed?paymentActions.reopened:paymentActions.reviewed)+'</button>':''}
+        </div><p role="status"></p>
+      </form>
+    </article>`;
+  }
+
+  async function drawPayments(){
+    const panel=content.querySelector('[data-payments]');
+    panel.innerHTML=`<form class="actions" data-payment-filters>
+      <label>Buscar pedido ou referência<input name="search" value="${esc(paymentQuery.search)}" maxlength="150"></label>
+      <label>Situação<select name="filter">${selectOptions(paymentFilters,paymentQuery.filter)}</select></label>
+      <button>Filtrar</button></form><div data-payment-results aria-live="polite">Consultando pagamentos…</div>`;
+    const filters=panel.querySelector('[data-payment-filters]');
+    filters.onsubmit=event=>{
+      event.preventDefault();
+      paymentQuery={search:filters.elements.search.value.trim(),filter:filters.elements.filter.value,page:1};
+      drawPayments();
+    };
+    const results=panel.querySelector('[data-payment-results]');
+    try{
+      const {rows,count}=await api('admin/payments?'+new URLSearchParams(paymentQuery));
+      const pages=Math.max(1,Math.ceil(count/20));
+      results.innerHTML='<p>'+count+' pedido(s) · Página '+paymentQuery.page+' de '+pages+'</p>'+
+        (rows.length?rows.map(paymentCard).join(''):'<p>Nenhum pagamento encontrado.</p>')+
+        '<div class="actions">'+(paymentQuery.page>1?'<button data-step="-1">Anterior</button>':'')+
+        (paymentQuery.page<pages?'<button data-step="1">Próxima</button>':'')+'</div>';
+      results.querySelectorAll('[data-step]').forEach(button=>button.onclick=()=>{
+        paymentQuery.page+=Number(button.dataset.step);
+        drawPayments();
+      });
+      results.querySelectorAll('[data-payment-order]').forEach(form=>form.onsubmit=async event=>{
+        event.preventDefault();
+        if(!event.submitter) return;
+        const button=event.submitter;
+        const status=form.querySelector('[role=status]');
+        button.disabled=true;
+        try{
+          await api('admin/payments','PUT',{id:form.dataset.paymentOrder,action:button.value,note:form.elements.note.value});
+          await drawPayments();
+        }catch(error){
+          status.textContent=error.message;
+          button.disabled=false;
+        }
+      });
+    }catch(error){results.textContent=error.message;}
+  }
+
   async function drawFinance(){
     const section=content.querySelector('[data-finance]');
     const request=++financeRequest;
@@ -1165,17 +1369,163 @@ async function admin() {
         (entry.voided_at?'<p class="muted">Anulado</p>':'<button type="button" data-void-entry="'+esc(entry.id)+'">Anular lançamento</button>')+'</article>').join(''):'<p>Nenhuma saída registrada.</p>'}`;
     } catch(error){if(section.isConnected&&request===financeRequest) section.textContent=error.message;}
   }
-  const tabs={orders:'Pedidos',products:'Produtos',inventory:'Estoque',finance:'Financeiro',home:'Página inicial',settings:'Configurações',coupons:'Cupons',users:'Usuários',permissions:'Permissões',backup:'Backup e catálogo'};
+  async function drawOrderEmail() {
+    const panel=content.querySelector('[data-order-email]');
+    panel.innerHTML=`<form class="stack">
+      <label>Evento<select name="event"><option value="order-received">Pedido recebido</option><option value="payment-confirmed">Pagamento confirmado</option></select></label>
+      <label>Assunto<input name="subject" required maxlength="100"></label>
+      <label>Mensagem<textarea name="description" required maxlength="600" rows="4"></textarea></label>
+      <p>Edite um rascunho e teste com os dados de um pedido fictício.</p>
+      <div class="actions"><button name="preview" type="submit" value="preview">Atualizar prévia</button>
+      <button name="send" type="submit" value="test" disabled>Enviar teste para minha conta</button></div>
+      <p data-email-config></p><p role="status" class="message"></p>
+      <iframe sandbox="" title="Prévia do e-mail" style="width:100%;min-height:330px;border:0"></iframe>
+    </form>`;
+    const form=panel.querySelector('form');
+    const fields=form.elements;
+    const message=form.querySelector('[role="status"]');
+    async function update(action,reset=false) {
+      fields.preview.disabled=true;
+      fields.send.disabled=true;
+      fields.event.disabled=true;
+      message.textContent='';
+      let configured=false;
+      try {
+        const payload={event:fields.event.value,...(!reset&&{subject:fields.subject.value,description:fields.description.value})};
+        const model=await api('admin/order-email','POST',payload);
+        configured=model.configured;
+        if(reset){
+          fields.subject.value=model.subject;
+          fields.description.value=model.description;
+        }
+        form.querySelector('iframe').srcdoc=model.html;
+        form.querySelector('[data-email-config]').textContent=configured?
+          'O teste será enviado para '+model.recipient+'.':'O Resend e o remetente ainda precisam ser configurados.';
+        if(action==='test'){
+          await api('admin/order-email','POST',{...payload,action});
+          message.textContent='O provedor aceitou o envio. Confira sua caixa de entrada.';
+        }
+      } catch(error){ message.textContent=error.message; }
+      finally {
+        fields.preview.disabled=false;
+        fields.event.disabled=false;
+        fields.send.disabled=!configured;
+      }
+    }
+    fields.event.onchange=()=>update('preview',true);
+    form.onsubmit=event=>{event.preventDefault();event.stopPropagation();update(event.submitter?.value);};
+    await update('preview',true);
+  }
+  function drawDeveloper() {
+    const panel=content.querySelector('[data-developer]');
+    panel.innerHTML=`
+      <form class="stack"><label>Endereço da página
+        <input name="slug" required maxlength="60" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" placeholder="ex.: politica-de-entrega"></label>
+        <button type="submit">Abrir ou criar rascunho</button>
+      </form>
+      <section class="stack" data-page-editor hidden>
+        <p data-page-state></p>
+        <label>HTML<textarea rows="16" maxlength="50000" spellcheck="false"></textarea></label>
+        <div class="actions">
+          <button data-page-action="preview">Atualizar prévia</button>
+          <button data-page-action="save">Salvar rascunho</button>
+          <button data-page-action="publish">Publicar página</button>
+          <button data-page-action="unpublish">Retirar do ar</button>
+          <a data-page-link hidden target="_blank" rel="noopener noreferrer">Abrir página publicada</a>
+        </div>
+        <iframe sandbox="" title="Prévia da página HTML" style="width:100%;min-height:400px;border:0"></iframe>
+      </section><p class="message" role="status"></p>`;
+    const form=panel.querySelector('form');
+    const editor=panel.querySelector('[data-page-editor]');
+    const field=editor.querySelector('textarea');
+    const message=panel.querySelector('[role="status"]');
+    const link=editor.querySelector('[data-page-link]');
+    const buttons=[...editor.querySelectorAll('button')];
+    const sample='<!doctype html>\n<html lang="pt-BR">\n<meta charset="utf-8">\n<title>Nova página</title>\n<h1>Nova página</h1>\n<p>Escreva o conteúdo aqui.</p>\n</html>';
+    let page;
+    let slug;
+    function preview(){
+      const policy="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+      editor.querySelector('iframe').srcdoc='<meta http-equiv="Content-Security-Policy" content="'+policy+'">'+field.value;
+    }
+    const endpoint=value=>'admin/developer/page?'+new URLSearchParams({slug:value});
+    function controls(busy) {
+      for(const control of [...form.elements,field,...buttons]) control.disabled=busy;
+      if(busy || !page) return;
+      editor.querySelector('[data-page-action="publish"]').disabled=!page.updatedAt||field.value!==page.html;
+      editor.querySelector('[data-page-action="unpublish"]').disabled=!page.publishedAt;
+      link.hidden=!page.publishedAt;
+      link.href=page.path;
+      editor.querySelector('[data-page-state]').textContent=page.path+(page.publishedAt?' · Publicada':' · Rascunho');
+    }
+    field.oninput=()=>controls(false);
+    form.onsubmit=async event=>{
+      event.preventDefault();
+      event.stopPropagation();
+      if(page && field.value!==(page.html||sample) && !confirm('Trocar de página e descartar as alterações desta tela?')) return;
+      slug=form.elements.slug.value;
+      editor.hidden=true;
+      page=null;
+      controls(true);
+      message.textContent='';
+      try{
+        page=await api(endpoint(slug));
+        field.value=page.html||sample;
+        editor.hidden=false;
+        preview();
+      } catch(error){ message.textContent=error.message; }
+      finally { controls(false); }
+    };
+    editor.onclick=async event=>{
+      const action=event.target.closest('button')?.dataset.pageAction;
+      if(!action||!page) return;
+      if(action==='preview'){preview();return;}
+      if(action==='publish' && !confirm('Publicar o rascunho em '+page.path+'?')) return;
+      if(action==='unpublish' && !confirm('Retirar '+page.path+' do ar? O rascunho será mantido.')) return;
+      controls(true);
+      message.textContent='';
+      try{
+        page=await api(endpoint(slug),'PUT',{action,html:field.value});
+        message.textContent={save:'Rascunho salvo.',publish:'Página publicada.',unpublish:'Página retirada do ar.'}[action];
+      } catch(error){ message.textContent=error.message; }
+      finally { controls(false); }
+    };
+  }
+  const tabs={orders:'Pedidos',payments:'Pagamentos',orderEmail:'E-mails',products:'Produtos',inventory:'Estoque',finance:'Financeiro',home:'Página inicial',settings:'Configurações',coupons:'Cupons',users:'Usuários',permissions:'Permissões',backup:'Backup e catálogo',developer:'Desenvolvedor'};
+  const adminGroups={
+    Vendas:['orders','payments','finance','coupons'],
+    Catálogo:['products','inventory'],
+    Site:['home','orderEmail','developer'],
+    Administração:['settings','users','permissions','backup']
+  };
+  function adminMenu(visible) {
+    const previous=[...content.querySelectorAll('[data-admin-group]')];
+    const expanded=new Set(previous.filter(group=>group.open).map(group=>group.dataset.adminGroup));
+    const desktop=window.matchMedia('(min-width: 900px)').matches;
+    const groups=Object.entries(adminGroups).map(([name,items])=>{
+      const links=items.filter(id=>visible.includes(id));
+      if(!links.length) return '';
+      const open=links.includes(tab)||expanded.has(name)||(!previous.length&&desktop);
+      return '<details data-admin-group="'+name+'" '+(open?'open':'')+'><summary>'+name+'</summary><ul>'+
+        links.map(id=>'<li><button type="button" data-tab="'+id+'"'+(id===tab?' aria-current="page"':'')+
+          '>'+tabs[id]+'</button></li>').join('')+'</ul></details>';
+    }).join('');
+    return '<nav aria-label="Seções administrativas" class="admin-menu">'+groups+'</nav>';
+  }
   function draw(message=''){
-    const visible=data.role==='admin'?Object.keys(tabs).filter(key=>!['inventory','finance'].includes(key)||data.inventory):['orders',...(Object.values(data.permissions).some(p=>p!=='none')?['settings']:[])];
+    const visible=data.role==='admin'?Object.keys(tabs).filter(key=>key==='payments'?data.payments:!['inventory','finance'].includes(key)||data.inventory):['orders',...(Object.values(data.permissions).some(p=>p!=='none')?['settings']:[])];
     if(!visible.includes(tab)) tab='orders';
     clearTimeout(searchTimer);
-    const body=listState[tab]?filters(tab):{home:homeSettings,settings,permissions,backup,finance:()=>'<section class="panel stack" data-finance>Carregando financeiro…</section>',inventory:()=>'<section class="panel stack" data-inventory>Carregando estoque…</section>'}[tab]();
+    const body=listState[tab]?filters(tab):{home:homeSettings,settings,permissions,backup,developer:()=>'<section class="panel stack" data-developer></section>',orderEmail:()=>'<section class="panel stack" data-order-email></section>',payments:()=>'<section class="stack" data-payments></section>',finance:()=>'<section class="panel stack" data-finance>Carregando financeiro…</section>',inventory:()=>'<section class="panel stack" data-inventory>Carregando estoque…</section>'}[tab]();
     const forms={
       products:()=>'<button type="button" class="primary" data-new-product>Adicionar produto</button>',
       coupons:()=>'<details class="panel"><summary>Criar cupom</summary>'+couponForm()+'</details>'
     };
-    content.innerHTML='<nav aria-label="Administração" class="actions admin-tabs">'+visible.map(id=>'<button data-tab="'+id+'" aria-pressed="'+(id===tab)+'">'+tabs[id]+'</button>').join('')+'<button data-refresh>Atualizar</button></nav><p class="message" role="status">'+esc(message)+'</p>'+(forms[tab]?.()||'')+body+'<dialog id="admin-dialog" aria-labelledby="admin-dialog-title"></dialog>';
+    const menu=adminMenu(visible);
+    content.innerHTML='<div class="admin-layout">'+menu+'<section class="admin-main" aria-labelledby="admin-section-title">'+
+      '<div class="admin-toolbar"><h2 id="admin-section-title" tabindex="-1">'+tabs[tab]+'</h2><button type="button" data-refresh>Atualizar</button></div>'+
+      '<p class="message" role="status">'+esc(message)+'</p>'+(forms[tab]?.()||'')+body+
+      '</section></div><dialog id="admin-dialog" aria-labelledby="admin-dialog-title"></dialog>';
     const importForm=content.querySelector('#catalog-import');
     if(importForm) importForm.elements.file.onchange=()=>{
       importForm.dataset.confirmation='';
@@ -1183,7 +1533,10 @@ async function admin() {
       importForm.querySelector('[data-import-preview]').replaceChildren();
       importForm.querySelector('[data-import-confirm]').hidden=true;
     };
-    if(tab==='inventory') drawInventory();
+    if(tab==='payments') drawPayments();
+    else if(tab==='orderEmail') drawOrderEmail();
+    else if(tab==='developer') drawDeveloper();
+    else if(tab==='inventory') drawInventory();
     else if(tab==='finance') drawFinance();
     else renderList();
   }
@@ -1260,7 +1613,16 @@ async function admin() {
       return;
     }
     if(button.hasAttribute('data-import-confirm')){if(await importFrom(button.form,true)) data=await api('admin');return;}
-    if(button.dataset.tab){tab=button.dataset.tab;draw();return;}
+    if(button.dataset.tab){
+      if(tab===button.dataset.tab) return;
+      tab=button.dataset.tab;
+      const url=new URL(location.href);
+      url.searchParams.set('secao',tab);
+      history.replaceState(null,'',url);
+      draw();
+      content.querySelector('#admin-section-title').focus();
+      return;
+    }
     try{
       if(button.hasAttribute('data-export-excel')){
         button.disabled=true;
@@ -1357,9 +1719,59 @@ async function admin() {
   };
   draw();
 }
+async function paymentReturn() {
+  const id=new URLSearchParams(location.search).get('order_nsu')||
+    new URLSearchParams(location.search).get('pedido');
+  // Clear provider callback parameters. The account API supplies the real state.
+  history.replaceState(null,'',id?'/pagamento?pedido='+encodeURIComponent(id):'/pagamento');
+  page('<h1>Retorno do pagamento</h1><section class="panel stack"><div data-payment-state aria-live="polite">Consultando pagamento…</div>'+
+    '<a class="button" href="/minha-conta">Ver meus pedidos</a></section>');
+  const panel=main.querySelector('[data-payment-state]');
+  const states={
+    confirmed:['Pagamento confirmado','Seu pedido já aparece como pago em Minha conta.'],
+    verifying:['Pagamento em verificação','Estamos aguardando a confirmação da InfinitePay.'],
+    expired:['Link expirado','O pedido continua disponível no histórico.'],
+    review:['Pagamento em conferência','A loja está conferindo a transação antes de liberar o pedido.'],
+    cancelled:['Pedido cancelado','Consulte o histórico para verificar os detalhes.']
+  };
+  let timer;
+  let deadline=Date.now()+45000;
+  const statusButton='<p><button type="button" data-refresh-payment>Consultar novamente</button></p>';
+  async function refresh(){
+    clearTimeout(timer);
+    if(!id){
+      panel.textContent='Abra o pedido pelo histórico para consultar o pagamento.';
+      return;
+    }
+    try{
+      const result=await api('payments/infinitepay/status?'+new URLSearchParams({id}));
+      reconcileCart({id:result.owner},[result]);
+      const [title,description]=states[result.paymentState];
+      const contact=result.contact && ['expired','review'].includes(result.paymentState)
+        ? '<p><a class="button" target="_blank" rel="noopener" href="https://wa.me/'+esc(result.contact)+'?text='+encodeURIComponent('Olá! Preciso de ajuda com o pagamento do pedido '+id)+'">Falar com o Tavernáculo</a></p>'
+        : '';
+      panel.innerHTML='<h2>'+title+'</h2><p>'+description+'</p><p>Pedido <strong>'+esc(id)+'</strong> · '+money(result.total)+'</p>'+
+        (result.canRetry?payButton(id,'Gerar novo link'):contact)+
+        (['verifying','review'].includes(result.paymentState)?statusButton:'');
+      bindPaymentButtons();
+      if(result.paymentState==='verifying'&&Date.now()<deadline) timer=setTimeout(refresh,4000);
+    }catch(error){
+      panel.innerHTML='<p>'+esc(error.message)+'</p>'+(error.status===401||error.status===404?'':statusButton);
+    }
+    const button=panel.querySelector('[data-refresh-payment]');
+    if(button) button.onclick=()=>{
+      deadline=Date.now()+45000;
+      refresh();
+    };
+  }
+  window.addEventListener('pagehide',()=>clearTimeout(timer),{once:true});
+  await refresh();
+}
+
 async function initialize() {
   const path=location.pathname.replace(/\/$/,'');
   try {
+    if(path==='/pagamento') return await paymentReturn();
     if(path==='/admin') return await admin();
     if(path==='/minha-conta') return await myAccount();
     store=await api('catalog');
@@ -1367,7 +1779,12 @@ async function initialize() {
     else if(path==='/marcas') brandsPage();
     else if(path.startsWith('/marcas/')) brandsPage(path.slice(8));
     else if(path==='/mapa') map();
-    else if(path==='/sacola') bag((await api('account?summary=1')).user);
+    else if(path==='/sacola') {
+      const account=await api('account');
+      const pending=reconcileCart(account.user,account.orders||[]);
+      if(pending) return pendingCheckout(pending,account.onlinePayment,account.contact);
+      bag(account.user);
+    }
     else if(path.startsWith('/produto/')) product(decodeURIComponent(path.slice(9)));
     else shop();
   } catch(error) {

@@ -1,5 +1,7 @@
 # Tavernáculo
 
+Versão 1.6.0. Consulte o [manual administrativo](docs/ADMIN.md) e as [notas da versão](docs/RELEASE-1.6.0.md).
+
 Catálogo importado das fichas de Brasiliano, Valirian e S2M Bebidas no repositório Site-Grupo-S2M, commit `2aabe554789fb69bc5edc0aac30342c047ed6599`.
 
 - Execute `npm ci` e depois `node scripts/build.mjs` para empacotar o Worker.

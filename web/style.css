@@ -146,7 +146,22 @@ summary{cursor:pointer;color:var(--gold)}
 .account-layout .order-history{padding:.7rem .85rem}
 .order-history summary{margin-bottom:.3rem}
 .order-history p,.order-history ul{margin-top:.65rem}
-.admin-tabs button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold)}
+/* Keep the admin menu independent of the storefront header navigation. */
+.admin-layout{display:grid;gap:1.25rem;align-items:start}
+.admin-menu{display:block;border:1px solid var(--line);background:var(--panel);border-radius:8px}
+.admin-menu details+details{border-top:1px solid var(--line)}
+.admin-menu summary{padding:.7rem .9rem;font-weight:700;cursor:pointer}
+.admin-menu ul{list-style:none;padding:0 .4rem .45rem;margin:0}
+.admin-menu button{display:block;width:100%;text-align:left;background:transparent;border-color:transparent;padding:.48rem .65rem}
+.admin-menu button:hover{border-color:var(--line);color:var(--gold)}
+.admin-menu button[aria-current="page"]{background:var(--gold);color:var(--ink);font-weight:700}
+.admin-main{min-width:0}
+.admin-toolbar{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-bottom:.85rem}
+.admin-toolbar h2{margin:0}
+@media(min-width:900px){
+  .admin-layout{grid-template-columns:13rem minmax(0,1fr)}
+  .admin-menu{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto}
+}
 fieldset{border:0;margin:0;padding:0;min-width:0}
 .user-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(130px,200px) auto;gap:1rem;align-items:end;border-top:1px solid var(--line);padding:.85rem 0}
 .user-row>div{overflow-wrap:anywhere;align-self:center}
@@ -274,3 +289,32 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
   padding-top: .55rem;
   font-weight: 700;
 }
+
+.sensory-profile { margin-block: 1.5rem; }
+.sensory-layout {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+}
+.sensory-radar { position: relative; aspect-ratio: 1; }
+.sensory-radar span { position: absolute; }
+.radar-grid, .radar-area { inset: 0; }
+.radar-grid { background: currentColor; opacity: .4; }
+.radar-area { background: #d78e38; opacity: .4; }
+.radar-marker {
+  width: .65rem;
+  height: .65rem;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: #e9a349;
+  border: 1px solid #332115;
+}
+.sensory-scores { margin: 0; padding: 0; list-style: none; }
+.sensory-scores li { display: flex; justify-content: space-between; gap: .5rem; padding: .2rem 0; }
+.sensory-scores strong { white-space: nowrap; }
+@media (max-width: 380px) {
+  .sensory-layout { grid-template-columns: 1fr; }
+  .sensory-radar { width: min(100%, 10rem); margin-inline: auto; }
+}
+.radar-axis-label { font-size: .65rem; transform: translate(-50%, -50%); white-space: nowrap; }

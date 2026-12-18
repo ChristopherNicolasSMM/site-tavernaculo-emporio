@@ -12,5 +12,7 @@ web['exceljs.js'] = await read('node_modules/exceljs/dist/exceljs.min.js');
 await mkdir('dist/server', {recursive: true});
 await mkdir('dist/.openai', {recursive: true});
 const source = 'const catalog = ' + await read('catalog.json') + ';\nconst images = ' + JSON.stringify(Object.fromEntries(entries)) + ';\nconst web = ' + JSON.stringify(web) + ';\n';
-await writeFile('dist/server/index.js', source + await read('worker/index.js'));
+const infinitePaySource = await read('worker/infinitepay.mjs');
+const orderEmailSource = await read('worker/order-email.mjs');
+await writeFile('dist/server/index.js', source + infinitePaySource + '\n' + orderEmailSource + '\n' + await read('worker/index.js'));
 await writeFile('dist/.openai/hosting.json', await read('.openai/hosting.json'));
